@@ -128,11 +128,59 @@ Flight lookup and route ETA are optional. The demo ships with no API keys; each 
 
 ### Flight lookup: AeroDataBox
 
-1. Sign up for [AeroDataBox on RapidAPI](https://rapidapi.com/aedbx-aedbx/api/aerodatabox/pricing) and subscribe to the free **Basic** plan.
-2. Copy your `X-RapidAPI-Key` from RapidAPI.
-3. In the app, open **API settings**, paste the key under **Flight lookup**, tap **Save flight key**, then **Test keys**.
+The app uses **AeroDataBox through RapidAPI**. A generic RapidAPI key or an API.Market key is not enough; the key must be subscribed to AeroDataBox through RapidAPI.
 
-The free Basic plan currently provides about 400 API units/month and supports flight lookup by number and date for dates roughly ±365 days. The app uses the AeroDataBox flight endpoint and, when an airport has not already been looked up, the airport endpoint to resolve coordinates for route ETA. Both consume API units; the **Test keys** action makes one AeroDataBox request. Free-plan attribution and commercial-use terms apply; check the provider page before using it beyond a demo.
+#### Get an AeroDataBox key
+
+1. Open the [AeroDataBox RapidAPI page](https://rapidapi.com/aedbx-aedbx/api/aerodatabox).
+2. Sign in to RapidAPI or create an account.
+3. Open **Pricing**, select the free **Basic** plan, and subscribe. Make sure the subscription shows as active.
+4. Open the API endpoints page and copy the `X-RapidAPI-Key` value from the request headers or code snippet. Do not use your RapidAPI password or a key from a different API.
+5. In the app, open **API settings**, paste the key under **Flight lookup**, tap **Save flight key**, then **Test keys**.
+
+The app sends `X-RapidAPI-Key` and `X-RapidAPI-Host: aerodatabox.p.rapidapi.com`. You do not enter the host separately.
+
+#### Free Basic limits and API units
+
+The current published values (verify them on the [AeroDataBox pricing page](https://aerodatabox.com/pricing) before relying on them):
+
+- **400 API units/month** and a **1,600 requests/month hard limit**.
+- Rate limit: **1 request/second**.
+- Flight data range: approximately **±365 days**.
+- **Tier 1** endpoints cost **1 API unit** per request; **Tier 2** endpoints cost **2 API units** per request.
+- Flight lookup (`/flights/number/{flightNumber}/{dateLocal}`) is **Tier 2**: **2 units** per lookup.
+- Airport lookup (`/airports/{iata|icao}/{code}`) is **Tier 1**: **1 unit** per lookup.
+
+So 400 units is roughly **200 flight lookups** if you only use flight lookup, or a mix of flight and airport lookups.
+
+| Action | Endpoint | Tier / units |
+|---|---|---|
+| Look up flight | `/flights/number/{flightNumber}/{dateLocal}` | Tier 2 / 2 units |
+| Resolve airport for route ETA | `/airports/{iata or icao}/{code}` | Tier 1 / 1 unit |
+| Test flight key | `/airports/iata/YYZ` | Tier 1 / 1 unit |
+
+The **Test keys** button performs an airport lookup for `YYZ` (one request, 1 unit), not a flight-number lookup. It verifies the key and subscription but does not prove that a particular future flight is covered.
+
+The app only queries AeroDataBox when you tap **Look up flight**. The query date is the **local departure date at the airport**. Results may contain multiple flights or codeshares; choose the correct one. Cargo flights are filtered out. If a result lacks a time zone, check and correct it before creating the task.
+
+#### Terms, attribution, and commercial use
+
+- AeroDataBox's free/trial/Basic plans require **visible attribution** wherever the data is shown, with a followable link to AeroDataBox. The current demo mentions AeroDataBox in API settings and lookup hints, but does not include a dedicated attribution link on every screen that displays flight data. If you publish or distribute the app, add a visible link such as **“Flight lookup supported by AeroDataBox”** (linking to `https://aerodatabox.com`) to every screen that displays flight data.
+- **Commercial use is not allowed on the free/trial/Basic plan.** Commercial use requires a paid AeroDataBox plan. The September 2026 [terms update](https://aerodatabox.com/2026-09-terms-update) documents the attribution and commercial-use changes.
+- Free/Basic plans also have caching/data-retention and data-contribution terms. The app stores the flight details of tasks you create in its local history; check the current [terms](https://aerodatabox.com/terms) before using the data beyond the demo.
+- For a public or commercial app, use a paid plan and consider a backend proxy so users do not need to handle AeroDataBox keys themselves.
+
+#### Common errors
+
+| Result | Meaning / what to do |
+|---|---|
+| `401` / `403` | Key is invalid, not subscribed to AeroDataBox, or the subscription is inactive. Check the RapidAPI subscription and copy the key again. |
+| `429` | Monthly units or rate limit exceeded. Wait for the window to reset or upgrade the plan. |
+| `400` | Flight number or date was rejected. Check the flight number and use the local departure date. |
+| `204` / no results | No covered flight was found. Try the local departure date or enter the details manually. |
+| Timeout / network error | Check the connection and retry. Manual entry still works. |
+
+[AeroDataBox API overview](https://aerodatabox.com/api) · [RapidAPI listing](https://rapidapi.com/aedbx-aedbx/api/aerodatabox) · [Pricing](https://aerodatabox.com/pricing) · [September 2026 terms update](https://aerodatabox.com/2026-09-terms-update)
 
 ### Route distance and ETA: Mapbox
 
