@@ -19,6 +19,7 @@ import { useNow } from '@/hooks/useNow';
 import { useReminderStore } from '@/store/useReminderStore';
 import {
   formatCountdown,
+  formatAlarmPhase,
   formatDateOnly,
   formatDateTimeInZone,
   formatDeviceDateTime,
@@ -38,6 +39,7 @@ export default function TaskScreen() {
   const startupNotice = useReminderStore((state) => state.startupNotice);
   const cancelTask = useReminderStore((state) => state.cancelTask);
   const dismissTask = useReminderStore((state) => state.dismissTask);
+  const handleAlarmStop = useReminderStore((state) => state.handleAlarmStop);
   const simulateMovement = useReminderStore((state) => state.simulateMovement);
   const [busy, setBusy] = useState(false);
   const now = useNow();
@@ -107,21 +109,25 @@ export default function TaskScreen() {
     );
   };
 
-  const confirmDismiss = () => {
+  const confirmEndTask = () => {
     Alert.alert(
-      'Stop the alarm?',
-      'This stops the alarm, ends the task, and stops location monitoring.',
+      'End this task?',
+      'This stops any active alarm, ends the task, and stops location monitoring.',
       [
-        { text: 'Keep alarm running', style: 'cancel' },
+        { text: 'Keep task', style: 'cancel' },
         {
-          text: 'Stop alarm & end',
+          text: 'End task',
           style: 'destructive',
           onPress: () => {
-            void runAction(() => dismissTask(task.id), 'Could not stop the alarm');
+            void runAction(() => dismissTask(task.id), 'Could not end the task');
           },
         },
       ],
     );
+  };
+
+  const stopInitialAlarm = () => {
+    void runAction(() => handleAlarmStop(task.id), 'Could not stop the alarm');
   };
 
   const distanceMeters =
@@ -221,8 +227,18 @@ export default function TaskScreen() {
           <Card style={styles.monitoringCard}>
             <AppText variant="label">Monitoring</AppText>
             <InfoRow
+              label="Alarm stage"
+              value={formatAlarmPhase(task.alarmPhase)}
+            />
+            <InfoRow
               label="Alarm"
-              value={task.alarmMode === 'vibration_only' ? 'Vibration only' : 'Audible'}
+              value={
+                task.alarmPhase === 'initial'
+                  ? 'Audible'
+                  : task.alarmPhase === 'leave'
+                    ? 'Vibration only'
+                    : 'Stopped'
+              }
             />
             <InfoRow
               label="Monitoring since"
@@ -256,9 +272,9 @@ export default function TaskScreen() {
               </AppText>
             ) : null}
             <AppText variant="caption">
-              Measuring distance from the starting point. Three consecutive accurate fixes
-              beyond 100 m switch the alarm to vibration-only. The task ends only when you
-              stop the alarm.
+              Three consecutive accurate fixes beyond 100 m start the vibration-only leave
+              alarm. Stopping the initial alarm keeps the task monitoring; stopping the
+              leave alarm ends the task.
             </AppText>
           </Card>
         ) : null}
@@ -276,11 +292,19 @@ export default function TaskScreen() {
 
             {task.state === 'monitoring' ? (
               <>
+                {task.alarmPhase === 'initial' ? (
+                  <Button
+                    title="Stop alarm (keep monitoring)"
+                    variant="secondary"
+                    disabled={busy}
+                    onPress={stopInitialAlarm}
+                  />
+                ) : null}
                 <Button
-                  title="Stop alarm & end task"
+                  title="End task"
                   variant="danger"
                   disabled={busy}
-                  onPress={confirmDismiss}
+                  onPress={confirmEndTask}
                 />
                 <Button
                   title="Demo: simulate leaving the area"
@@ -295,8 +319,9 @@ export default function TaskScreen() {
                 />
                 <AppText variant="caption">
                   The demo button sends three synthetic accurate locations about 111 m from
-                  the starting point. It switches the running alarm to vibration-only using
-                  the same movement rule as real GPS updates.
+                  the starting point. It starts the vibration-only leave alarm, or switches
+                  the still-active initial alarm to vibration-only, using the same movement
+                  rule as real GPS updates.
                 </AppText>
               </>
             ) : null}
@@ -319,6 +344,17 @@ export default function TaskScreen() {
             <InfoRow
               label="Ended at"
               value={formatDeviceDateTime(task.completedAt ?? task.updatedAt)}
+            />
+            <InfoRow label="Alarm stage" value={formatAlarmPhase(task.alarmPhase)} />
+            <InfoRow
+              label="Alarm"
+              value={
+                task.alarmPhase === 'initial'
+                  ? 'Audible'
+                  : task.alarmPhase === 'leave'
+                    ? 'Vibration only'
+                    : 'Stopped'
+              }
             />
             {task.state === 'failed' ? (
               <AppText variant="caption">

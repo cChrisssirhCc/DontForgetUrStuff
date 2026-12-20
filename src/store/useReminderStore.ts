@@ -15,6 +15,7 @@ import {
   createTask as createTaskInController,
   dismissTask as dismissTaskInController,
   getStartupNotice,
+  handleAlarmStop as handleAlarmStopInController,
   onAppForeground as onAppForegroundInController,
   processLocationFixes,
   recoverOnColdStart,
@@ -29,6 +30,7 @@ interface ReminderStoreState {
   createTask: (input: NewTaskInput) => Promise<ReminderTask>;
   cancelTask: (taskId: string) => Promise<void>;
   dismissTask: (taskId: string) => Promise<void>;
+  handleAlarmStop: (alarmId: string) => Promise<void>;
   simulateMovement: (taskId: string) => Promise<void>;
   tick: () => Promise<void>;
   onAppForeground: () => Promise<void>;
@@ -109,6 +111,11 @@ export const useReminderStore = create<ReminderStoreState>()((set, get) => ({
 
   dismissTask: async (taskId) => {
     await dismissTaskInController(taskId);
+    await get().refresh();
+  },
+
+  handleAlarmStop: async (alarmId) => {
+    await handleAlarmStopInController(alarmId);
     await get().refresh();
   },
 

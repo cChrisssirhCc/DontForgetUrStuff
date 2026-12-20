@@ -9,6 +9,12 @@ import {
   insertRouteSnapshot,
   updateReminderTask,
 } from '@/db/taskRepository';
+import {
+  initialAlarmId,
+  leaveAlarmId,
+  resolveAlarmStopOutcome,
+  taskIdFromAlarmId,
+} from '@/domain/alarm';
 import { evaluateMovementSamples, isValidAccuracy } from '@/domain/location';
 import { canCancel, canDismiss } from '@/domain/reminder';
 import { parseNewTaskInput } from '@/domain/taskInput';
@@ -26,11 +32,12 @@ import type {
 
 import {
   clearPendingAlarmActions,
+  completeAllTaskAlarms,
   completeTaskAlarm,
   ensureTaskAlarm,
   getPendingAlarmActions,
   scheduleTaskAlarm,
-  switchTaskAlarmMode,
+  startLeaveAlarm,
 } from './alarm';
 import {
   hasLocationMonitoringStarted,
@@ -125,6 +132,35 @@ async function stopLocationMonitoringIfIdle(): Promise<void> {
   }
 }
 
+async function ensureAlarmForMonitoringTask(
+  task: ReminderTask,
+  flightNumber: string,
+): Promise<void> {
+  if (task.alarmPhase === 'initial') {
+    await completeTaskAlarm(leaveAlarmId(task.id));
+    await ensureTaskAlarm({
+      taskId: task.id,
+      flightNumber,
+      alarmMode: task.alarmMode,
+      phase: 'initial',
+    });
+    return;
+  }
+
+  if (task.alarmPhase === 'leave') {
+    await completeTaskAlarm(initialAlarmId(task.id));
+    await ensureTaskAlarm({
+      taskId: task.id,
+      flightNumber,
+      alarmMode: 'vibration_only',
+      phase: 'leave',
+    });
+    return;
+  }
+
+  await completeAllTaskAlarms(task.id);
+}
+
 async function markMissedInternal(task: ReminderTask, now: Date): Promise<ReminderTask> {
   const missed: ReminderTask = {
     ...task,
@@ -134,7 +170,7 @@ async function markMissedInternal(task: ReminderTask, now: Date): Promise<Remind
   };
   await updateReminderTask(missed);
   startupStates.delete(task.id);
-  await completeTaskAlarm(task.id);
+  await completeAllTaskAlarms(task.id);
   await stopLocationMonitoringIfIdle();
   return missed;
 }
@@ -152,9 +188,52 @@ async function markTaskFailedInternal(
   await updateReminderTask(failed);
   startupStates.delete(task.id);
   startingTaskIds.delete(task.id);
-  await completeTaskAlarm(task.id);
+  await completeAllTaskAlarms(task.id);
   await stopLocationMonitoringIfIdle();
   return failed;
+}
+
+async function acknowledgeInitialAlarmInternal(task: ReminderTask): Promise<void> {
+  if (task.alarmPhase !== 'initial') {
+    return;
+  }
+
+  const acknowledged: ReminderTask = {
+    ...task,
+    alarmPhase: 'acknowledged',
+    updatedAt: new Date().toISOString(),
+  };
+  await updateReminderTask(acknowledged);
+  await completeTaskAlarm(initialAlarmId(task.id));
+}
+
+async function handleAlarmStopActionInternal(alarmId: string): Promise<boolean> {
+  const taskId = taskIdFromAlarmId(alarmId);
+  const details = await getTaskDetails(taskId);
+  if (!details) {
+    await completeTaskAlarm(alarmId);
+    return false;
+  }
+
+  const { task } = details;
+  if (task.state !== 'monitoring') {
+    await completeTaskAlarm(alarmId);
+    return false;
+  }
+
+  const stopOutcome = resolveAlarmStopOutcome(task.alarmPhase, alarmId);
+  if (stopOutcome === 'acknowledge') {
+    await acknowledgeInitialAlarmInternal(task);
+    return true;
+  }
+  if (stopOutcome === 'end') {
+    await dismissTaskInternal(task.id);
+    return true;
+  }
+
+  // A delayed action from an older alarm phase must not end the current task.
+  await completeTaskAlarm(alarmId);
+  return false;
 }
 
 async function processPendingAlarmStopActionsInternal(): Promise<boolean> {
@@ -166,12 +245,8 @@ async function processPendingAlarmStopActionsInternal(): Promise<boolean> {
       continue;
     }
 
-    const details = await getTaskDetails(action.alarmId);
-    if (details?.task.state === 'monitoring') {
-      await dismissTaskInternal(action.alarmId);
+    if (await handleAlarmStopActionInternal(action.alarmId)) {
       changed = true;
-    } else {
-      await completeTaskAlarm(action.alarmId);
     }
     await clearPendingAlarmActions([action.id]);
   }
@@ -256,6 +331,7 @@ async function createTaskInternal(input: NewTaskInput): Promise<ReminderTask> {
     scheduledStartTimeUtc: parsed.scheduledStartTimeUtc,
     movementConfirmationCount: 0,
     alarmMode: 'audible',
+    alarmPhase: 'initial',
     createdAt: nowIso,
     updatedAt: nowIso,
   };
@@ -269,14 +345,14 @@ async function createTaskInternal(input: NewTaskInput): Promise<ReminderTask> {
 async function cancelTaskInternal(taskId: string): Promise<void> {
   const details = await getTaskDetails(taskId);
   if (!details) {
-    throw new Error('Reminder not found.');
+    throw new Error('Task not found.');
   }
   const { task } = details;
   if (task.state === 'cancelled') {
     return;
   }
   if (!canCancel(task)) {
-    throw new Error('Only a reminder waiting to start can be cancelled.');
+    throw new Error('Only a task waiting to start can be cancelled.');
   }
 
   const now = new Date();
@@ -289,7 +365,7 @@ async function cancelTaskInternal(taskId: string): Promise<void> {
   await updateReminderTask(cancelled);
   startupStates.delete(task.id);
   startingTaskIds.delete(task.id);
-  await completeTaskAlarm(task.id);
+  await completeAllTaskAlarms(task.id);
   await stopLocationMonitoringIfIdle();
 }
 
@@ -302,7 +378,7 @@ async function completeUserDismissal(task: ReminderTask, now: Date): Promise<voi
   };
   await updateReminderTask(dismissed);
   startupStates.delete(task.id);
-  await completeTaskAlarm(task.id);
+  await completeAllTaskAlarms(task.id);
   await stopLocationMonitoringIfIdle();
 
   const completed: ReminderTask = {
@@ -317,7 +393,7 @@ async function completeUserDismissal(task: ReminderTask, now: Date): Promise<voi
 async function dismissTaskInternal(taskId: string): Promise<void> {
   const details = await getTaskDetails(taskId);
   if (!details) {
-    throw new Error('Reminder not found.');
+    throw new Error('Task not found.');
   }
   const { task } = details;
 
@@ -329,7 +405,7 @@ async function dismissTaskInternal(taskId: string): Promise<void> {
     return;
   }
   if (!canDismiss(task)) {
-    throw new Error('Only an active monitoring reminder can be dismissed.');
+    throw new Error('Only an active monitoring task can be ended.');
   }
 
   await completeUserDismissal(task, new Date());
@@ -390,6 +466,7 @@ async function attemptStartScheduledTask(
       lastLocationAt: capturedAt,
       movementConfirmationCount: 0,
       alarmMode: task.alarmMode,
+      alarmPhase: 'initial',
       updatedAt: capturedAt,
     };
 
@@ -405,6 +482,7 @@ async function attemptStartScheduledTask(
         taskId: task.id,
         flightNumber,
         alarmMode: monitoringTask.alarmMode,
+        phase: 'initial',
       });
     } catch {
       await markTaskFailedInternal(monitoringTask, new Date());
@@ -450,6 +528,8 @@ async function advanceActiveTasksInternal(now: Date): Promise<AdvanceResult> {
 }
 
 async function processLocationFixesInternal(fixes: LocationFix[]): Promise<void> {
+  await processPendingAlarmStopActionsInternal();
+
   const active = await getActiveTaskDetails();
   if (!active || active.task.state !== 'monitoring') {
     await stopLocationMonitoringIfIdle();
@@ -498,31 +578,23 @@ async function processLocationFixesInternal(fixes: LocationFix[]): Promise<void>
     };
   }
 
-  if (evaluation.triggered && task.alarmMode === 'audible') {
-    const stopped = await processPendingAlarmStopActionsInternal();
-    if (stopped) {
-      const refreshed = await getTaskDetails(task.id);
-      if (!refreshed || refreshed.task.state !== 'monitoring') {
-        return;
-      }
-    }
-
-    const vibrationOnlyTask: ReminderTask = {
+  if (evaluation.triggered && task.alarmPhase !== 'leave') {
+    const leaveTask: ReminderTask = {
       ...updated,
       alarmMode: 'vibration_only',
+      alarmPhase: 'leave',
       updatedAt: nowIso,
     };
-    await updateReminderTask(vibrationOnlyTask);
+    await updateReminderTask(leaveTask);
 
     try {
-      await switchTaskAlarmMode({
+      await startLeaveAlarm({
         taskId: task.id,
         flightNumber: flight.flightNumber,
-        alarmMode: 'vibration_only',
       });
     } catch (error) {
-      console.warn('[alarm] Could not switch to vibration-only alarm', error);
-      await markTaskFailedInternal(vibrationOnlyTask, new Date());
+      console.warn('[alarm] Could not start the leave alarm', error);
+      await markTaskFailedInternal(leaveTask, new Date());
     }
     return;
   }
@@ -550,7 +622,7 @@ async function recoverOnColdStartInternal(): Promise<{ changed: boolean }> {
     }
 
     if (task.state === 'dismissed' || task.state === 'movement_triggered') {
-      await completeTaskAlarm(task.id);
+      await completeAllTaskAlarms(task.id);
       await stopLocationMonitoringIfIdle();
       const completed: ReminderTask = {
         ...task,
@@ -586,11 +658,7 @@ async function recoverOnColdStartInternal(): Promise<{ changed: boolean }> {
       }
 
       try {
-        await ensureTaskAlarm({
-          taskId: task.id,
-          flightNumber: flight.flightNumber,
-          alarmMode: task.alarmMode,
-        });
+        await ensureAlarmForMonitoringTask(task, flight.flightNumber);
       } catch {
         await markTaskFailedInternal(task, now);
         changed = true;
@@ -600,7 +668,7 @@ async function recoverOnColdStartInternal(): Promise<{ changed: boolean }> {
     }
 
     if (task.state === 'failed') {
-      await completeTaskAlarm(task.id);
+      await completeAllTaskAlarms(task.id);
     }
   }
 
@@ -636,11 +704,7 @@ async function onAppForegroundInternal(): Promise<{ changed: boolean }> {
     }
 
     try {
-      await ensureTaskAlarm({
-        taskId: task.id,
-        flightNumber: flight.flightNumber,
-        alarmMode: task.alarmMode,
-      });
+      await ensureAlarmForMonitoringTask(task, flight.flightNumber);
     } catch {
       await markTaskFailedInternal(task, now);
       changed = true;
@@ -664,6 +728,12 @@ export function cancelTask(taskId: string): Promise<void> {
 
 export function dismissTask(taskId: string): Promise<void> {
   return serialize(() => dismissTaskInternal(taskId));
+}
+
+export function handleAlarmStop(alarmId: string): Promise<void> {
+  return serialize(async () => {
+    await handleAlarmStopActionInternal(alarmId);
+  });
 }
 
 export function advanceActiveTasks(now: Date = new Date()): Promise<AdvanceResult> {

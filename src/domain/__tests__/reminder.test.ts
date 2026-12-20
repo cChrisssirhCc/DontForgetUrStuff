@@ -19,6 +19,7 @@ function makeTask(overrides: Partial<ReminderTask> = {}): ReminderTask {
     scheduledStartTimeUtc: '2026-01-15T16:15:00.000Z',
     movementConfirmationCount: 0,
     alarmMode: 'audible',
+    alarmPhase: 'initial',
     createdAt: '2026-01-15T12:00:00.000Z',
     updatedAt: '2026-01-15T12:00:00.000Z',
     ...overrides,

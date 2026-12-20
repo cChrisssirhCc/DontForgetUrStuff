@@ -12,6 +12,8 @@ export type ReminderState =
 
 export type AlarmMode = 'audible' | 'vibration_only';
 
+export type AlarmPhase = 'initial' | 'acknowledged' | 'leave';
+
 export type ReminderEndReason =
   | 'user_dismissed'
   /** Legacy value from the earlier movement-ends-task demo. */
@@ -65,6 +67,7 @@ export interface ReminderTask {
   lastLocationAt?: string;
   movementConfirmationCount: number;
   alarmMode: AlarmMode;
+  alarmPhase: AlarmPhase;
   createdAt: string;
   updatedAt: string;
   completedAt?: string;

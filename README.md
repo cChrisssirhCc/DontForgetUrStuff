@@ -1,6 +1,6 @@
 # DontForgetUrStuff
 
-DontForgetUrStuff is a cross-platform mobile reminder app for iOS and Android that helps air travelers remember their essential items before leaving for the airport. At the computed start time it starts a native, full-screen alarm and begins monitoring the user's location. The alarm stays audible while the traveler is within 100 m of the starting point, switches to vibration-only after the user leaves that radius, and keeps ringing until the user stops it.
+DontForgetUrStuff is a cross-platform mobile reminder app for iOS and Android that helps air travelers remember their essential items before leaving for the airport. At the computed start time it starts a native, full-screen alarm and begins monitoring the user's location. Stopping the initial alarm acknowledges it but keeps the task monitoring. Three valid readings beyond 100 m start a vibration-only leave alarm; stopping that alarm ends the task.
 
 > **Project status:** Initial Android demo. The core task flow works with manual flight entry and a manual travel-time estimate. Flight lookup, route ETA, and starting a task while the app is closed are not implemented yet.
 
@@ -10,10 +10,13 @@ DontForgetUrStuff is a cross-platform mobile reminder app for iOS and Android th
 2. Tap **Load example flight**. This fills a sample flight and sets the departure time so the alarm starts in about one minute.
 3. In the **Permissions** card, enable Notifications, Location, and **Alarms & reminders**. **Full-screen alerts** are recommended so the alarm can take over a locked screen.
 4. Tap **Create task**. Keep the app open; the app keeps the screen awake during the start window.
-5. At the start time, the app records the current location, starts a foreground location service, and starts a full native alarm. The alarm rings on the alarm audio stream and displays the alarm screen. It keeps ringing until you stop it.
-6. On the alarm screen, **Open app** returns to the task while the alarm continues. You can then tap **Demo: simulate leaving the area** to send three synthetic accurate locations about 111 m from the start and switch the alarm to vibration-only.
-7. Tap **Stop alarm** on the alarm screen/notification, or **Stop alarm & end task** in the app. The task ends and location monitoring stops.
-8. Open **History** to see every task and its outcome.
+5. At the start time, the app records the current location, starts a foreground location service, and starts a full native alarm. The alarm rings on the alarm audio stream and displays the alarm screen.
+6. Tap **Stop alarm** on the initial alarm screen. The alarm stops, but the task stays in `monitoring` and the app continues location monitoring. Open the task to see **Alarm stopped — waiting for departure**.
+7. Tap **Demo: simulate leaving the area**. This sends three synthetic accurate locations about 111 m from the start and starts the vibration-only leave alarm.
+8. Tap **Stop & finish** on the leave alarm. The task ends, the alarm stops, and location monitoring stops.
+9. **End task** in the app is an explicit way to stop any active alarm and end the task early.
+10. If the initial alarm was not stopped before moving beyond 100 m, it is replaced by the vibration-only leave alarm; stopping that alarm ends the task.
+11. Open **History** to see every task, alarm stage, and outcome.
 
 If the sample timing expires before you create the task, tap **Set start in ~1 min** again. The continuous alarm replaces the earlier 30-minute reminder cadence; there is no longer a periodic notification schedule.
 
@@ -25,25 +28,29 @@ If the sample timing expires before you create the task, tap **Set start in ~1 m
 - Native alarm scheduling through `react-native-alarm-scheduler`:
   - Android `AlarmManager` scheduling with a foreground ringing service and a full-screen, lock-screen alarm UI;
   - looped alarm-stream audio with volume enforcement, vibration, and explicit Stop/Open app controls;
-  - the alarm runs until the user stops it, regardless of the 100 m radius;
+  - the initial alarm is audible and its Stop action only acknowledges it; the task keeps monitoring;
+  - beyond 100 m, a distinct vibration-only leave alarm starts (the initial alarm is replaced if it was still ringing);
+  - stopping the leave alarm ends the task;
+  - an in-app **End task** action stops any active alarm and ends the task early;
   - no 30-minute periodic reminder notifications.
 - Location monitoring through `expo-location` and `expo-task-manager`:
   - baseline `P_org` recorded when monitoring begins;
   - background updates through an Android foreground service;
   - only fixes with accuracy ≤ 50 m count;
-  - three consecutive valid fixes more than 100 m from the baseline switch the running alarm to vibration-only; the task stays active;
-  - stopping the alarm ends the task, cancels the alarm, and stops location monitoring.
-- Manual cancellation before the start time and manual alarm stop during monitoring.
-- SQLite persistence of task state, the alarm mode (`audible` or `vibration_only`), baseline, confirmation count, and end reason.
-- Recovery of the native alarm and location monitoring after an app restart where the operating system allows it. A task whose start time passed while the app was not running is marked as missed on the next launch.
-- History of all tasks, alarm mode, and end reasons, stored locally.
+  - three consecutive valid fixes more than 100 m from the baseline start the vibration-only leave alarm; the task stays active;
+  - stopping the leave alarm ends the task, cancels the alarm, and stops location monitoring.
+- Manual cancellation before the start time, manual initial-alarm acknowledgement, manual leave-alarm stop, and explicit **End task**.
+- SQLite persistence of task state, alarm phase (`initial`, `acknowledged`, `leave`), alarm mode (`audible` or `vibration_only`), baseline, confirmation count, and end reason.
+- Recovery of the initial/leave alarm and location monitoring after an app restart where the operating system allows it. A task whose start time passed while the app was not running is marked as missed on the next launch.
+- History of all tasks, alarm stage, alarm mode, and end reasons, stored locally.
 - Demo helpers: sample flight, near-term start timing, and simulated movement.
 - Permission guidance for Notifications, Location, Alarms & reminders, and Full-screen alerts.
 
 ## Known demo limitations
 
 - **The app must be open when a task starts.** Starting a task while the app is closed or completely backgrounded at `T_start` is not implemented. Keep the app open for the demo; if the process is not running at `T_start`, the task is marked as missed on the next launch.
-- The 100 m switch requires the location monitoring task to be running. If the app is force-stopped or the operating system blocks background work, the alarm may keep its current mode until the app is reopened.
+- If the initial alarm is stopped, the leave alarm depends on the location monitoring task staying alive until the user moves beyond 100 m. If the app is force-stopped or the operating system blocks background work, the leave alarm may not start until the app is reopened.
+- If the user never leaves the 100 m area, the task remains in `monitoring` until **End task** is used. The one-active-task limit prevents starting another task until then.
 - Flight lookup and route ETA are manual. No flight-data or route API is connected, and no API keys are required.
 - Only one active task is allowed at a time.
 - **Alarms & reminders** is required for the native ringing service. **Full-screen alerts** is optional but recommended; without it the alarm still rings as a heads-up notification and may not take over a locked screen.
@@ -120,7 +127,7 @@ src/
 └── utils/               Formatting helpers
 ```
 
-The business rules live in `src/domain/`, separate from UI and platform APIs. The task controller serializes state changes so alarm stop, alarm mode switching, and recovery cannot race each other.
+The business rules live in `src/domain/`, separate from UI and platform APIs. The task controller serializes state changes so alarm stop/acknowledgement, the leave-alarm transition, and recovery cannot race each other.
 
 ## Testing
 
@@ -135,9 +142,10 @@ The unit tests cover:
 - `T_start` calculation;
 - distance calculation, the strict 100 m threshold, accuracy filtering, and the three-consecutive-reading rule;
 - task-input normalization and validation;
-- state-machine transitions.
+- state-machine transitions;
+- initial/leave alarm id resolution and stop-outcome rules.
 
-The native alarm ring screen, full-screen takeover, Android alarm permissions, and vibration-only switch must be validated on a physical device.
+The native alarm ring screen, two-stage lifecycle, full-screen takeover, Android alarm permissions, and explicit End task must be validated on a physical device.
 
 ## Technology stack
 
@@ -170,8 +178,8 @@ The native alarm ring screen, full-screen takeover, Android alarm permissions, a
 - [x] Product requirements drafted
 - [x] Initialize the Expo and TypeScript project
 - [x] Implement flight time calculation with manual inputs and a manual travel-time estimate
-- [x] Implement native alarm scheduling, state persistence, and manual stop-to-end lifecycle
-- [x] Implement background location monitoring and the vibration-only alarm mode switch for Android
+- [x] Implement the two-stage native alarm lifecycle (initial acknowledgement, vibration-only leave alarm, explicit end)
+- [x] Implement background location monitoring and the leave-alarm trigger for Android
 - [ ] Start a scheduled task and alarm while the app is closed
 - [ ] Integrate a flight data API
 - [ ] Integrate a route ETA API

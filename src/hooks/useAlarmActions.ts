@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 import type { AlarmAction } from 'react-native-alarm-scheduler';
 
+import { taskIdFromAlarmId } from '@/domain/alarm';
 import {
   clearPendingAlarmActions,
   clearPendingAlarmHandoff,
@@ -32,9 +33,9 @@ export function useAlarmActions(): void {
 
       if (action.action === 'nativeStop' || action.action === 'dismiss') {
         try {
-          await useReminderStore.getState().dismissTask(action.alarmId);
+          await useReminderStore.getState().handleAlarmStop(action.alarmId);
         } catch (error) {
-          console.warn('[alarm] Could not end task from alarm stop', error);
+          console.warn('[alarm] Could not handle alarm stop', error);
         }
         try {
           await clearPendingAlarmActions([action.id]);
@@ -45,13 +46,14 @@ export function useAlarmActions(): void {
       }
 
       if (action.action === 'secondaryOpen' && !action.trigger) {
+        const taskId = taskIdFromAlarmId(action.alarmId);
         const taskExists = useReminderStore
           .getState()
-          .tasks.some(({ task }) => task.id === action.alarmId);
+          .tasks.some(({ task }) => task.id === taskId);
         if (taskExists) {
           router.navigate({
             pathname: '/task/[id]',
-            params: { id: action.alarmId },
+            params: { id: taskId },
           });
         }
       }

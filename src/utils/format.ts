@@ -1,6 +1,6 @@
 import { DateTime } from 'luxon';
 
-import type { ReminderEndReason, ReminderTask } from '@/domain/types';
+import type { AlarmPhase, ReminderEndReason, ReminderTask } from '@/domain/types';
 
 const DATE_TIME_FORMAT = 'EEE, MMM d, yyyy • HH:mm';
 
@@ -67,6 +67,17 @@ export function formatDistance(meters: number | undefined): string {
   return `${Math.round(meters)} m`;
 }
 
+export function formatAlarmPhase(phase: AlarmPhase): string {
+  switch (phase) {
+    case 'initial':
+      return 'Initial alarm';
+    case 'acknowledged':
+      return 'Alarm stopped — waiting for departure';
+    case 'leave':
+      return 'Leave alarm';
+  }
+}
+
 export type StatusTone = 'info' | 'success' | 'warning' | 'danger' | 'neutral';
 
 export function getStatusLabel(task: ReminderTask): string {
@@ -126,7 +137,7 @@ export function formatEndReason(endReason: ReminderEndReason): string {
     case 'user_cancelled':
       return 'Cancelled before the alarm started';
     case 'missed':
-      return 'The reminder start time passed before the task started';
+      return 'The alarm start time passed before the task started';
     case 'system_or_runtime_failure':
       return 'Stopped because of a permission or runtime error';
     case null:

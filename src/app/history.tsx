@@ -9,7 +9,12 @@ import { Screen } from '@/components/Screen';
 import { StatusBadge } from '@/components/StatusBadge';
 import { colors, spacing } from '@/constants/theme';
 import { useReminderStore } from '@/store/useReminderStore';
-import { formatDateOnly, formatDeviceDateTime, formatEndReason } from '@/utils/format';
+import {
+  formatAlarmPhase,
+  formatDateOnly,
+  formatDeviceDateTime,
+  formatEndReason,
+} from '@/utils/format';
 
 export default function HistoryScreen() {
   const router = useRouter();
@@ -77,8 +82,18 @@ export default function HistoryScreen() {
                     value={formatDeviceDateTime(task.scheduledStartTimeUtc)}
                   />
                   <InfoRow
+                    label="Alarm stage"
+                    value={formatAlarmPhase(task.alarmPhase)}
+                  />
+                  <InfoRow
                     label="Alarm"
-                    value={task.alarmMode === 'vibration_only' ? 'Vibration only' : 'Audible'}
+                    value={
+                      task.alarmPhase === 'initial'
+                        ? 'Audible'
+                        : task.alarmPhase === 'leave'
+                          ? 'Vibration only'
+                          : 'Stopped'
+                    }
                   />
                   <InfoRow
                     label="Outcome"

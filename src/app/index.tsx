@@ -13,6 +13,7 @@ import { isDue } from '@/domain/time';
 import { useNow } from '@/hooks/useNow';
 import { getActiveTask, useReminderStore } from '@/store/useReminderStore';
 import {
+  formatAlarmPhase,
   formatCountdown,
   formatDateOnly,
   formatDateTimeInZone,
@@ -102,8 +103,18 @@ export default function HomeScreen() {
               <View style={styles.monitoringBox}>
                 <AppText variant="label">Monitoring now</AppText>
                 <InfoRow
+                  label="Alarm stage"
+                  value={formatAlarmPhase(active.task.alarmPhase)}
+                />
+                <InfoRow
                   label="Alarm"
-                  value={active.task.alarmMode === 'vibration_only' ? 'Vibration only' : 'Audible'}
+                  value={
+                    active.task.alarmPhase === 'initial'
+                      ? 'Audible'
+                      : active.task.alarmPhase === 'leave'
+                        ? 'Vibration only'
+                        : 'Stopped'
+                  }
                 />
                 {active.task.baselineLatitude !== undefined &&
                 active.task.baselineLongitude !== undefined &&
@@ -136,6 +147,22 @@ export default function HomeScreen() {
                   </>
                 ) : (
                   <AppText variant="caption">Waiting for the next location update…</AppText>
+                )}
+                {active.task.alarmPhase === 'acknowledged' ? (
+                  <AppText variant="caption">
+                    The initial alarm is stopped. The task is still monitoring; a
+                    vibration-only leave alarm starts after you move beyond 100 m.
+                  </AppText>
+                ) : active.task.alarmPhase === 'leave' ? (
+                  <AppText variant="caption">
+                    The vibration-only leave alarm is active. Stop it on the alarm screen to
+                    finish the task.
+                  </AppText>
+                ) : (
+                  <AppText variant="caption">
+                    Stopping the initial alarm keeps the task monitoring. A vibration-only
+                    leave alarm starts after you move beyond 100 m.
+                  </AppText>
                 )}
               </View>
             ) : null}
@@ -173,8 +200,9 @@ export default function HomeScreen() {
             • Flight lookup and route ETA are manual; no API keys are needed.{'\n'}
             • The app must be open when a task starts. Background start while the app is closed
             is not implemented yet.{'\n'}
-            • The alarm keeps ringing until you stop it. Moving more than 100 m switches it to
-            vibration-only.{'\n'}
+            • Stopping the initial alarm keeps the task monitoring. Moving more than 100 m
+            starts a vibration-only leave alarm; stopping that alarm ends the task.{'\n'}
+            • Use End task to stop monitoring before leaving.{'\n'}
             • Android uses a foreground location service, so a persistent notification appears
             while monitoring is active.
           </AppText>

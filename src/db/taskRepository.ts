@@ -51,6 +51,7 @@ interface ReminderTaskRow {
   last_location_at: string | null;
   movement_confirmation_count: number;
   alarm_mode: string;
+  alarm_phase: string;
   created_at: string;
   updated_at: string;
   completed_at: string | null;
@@ -113,6 +114,10 @@ function mapTask(row: ReminderTaskRow): ReminderTask {
     lastLocationAt: optionalString(row.last_location_at),
     movementConfirmationCount: row.movement_confirmation_count,
     alarmMode: row.alarm_mode === 'vibration_only' ? 'vibration_only' : 'audible',
+    alarmPhase:
+      row.alarm_phase === 'acknowledged' || row.alarm_phase === 'leave'
+        ? row.alarm_phase
+        : 'initial',
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     completedAt: optionalString(row.completed_at),
@@ -170,8 +175,9 @@ export async function insertReminderTask(task: ReminderTask): Promise<void> {
       estimated_travel_seconds, scheduled_start_time_utc, baseline_latitude,
       baseline_longitude, baseline_accuracy_meters, baseline_captured_at,
       last_latitude, last_longitude, last_accuracy_meters, last_location_at,
-      movement_confirmation_count, alarm_mode, created_at, updated_at, completed_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      movement_confirmation_count, alarm_mode, alarm_phase, created_at, updated_at,
+      completed_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       task.id,
       task.flightId,
@@ -191,6 +197,7 @@ export async function insertReminderTask(task: ReminderTask): Promise<void> {
       task.lastLocationAt ?? null,
       task.movementConfirmationCount,
       task.alarmMode,
+      task.alarmPhase,
       task.createdAt,
       task.updatedAt,
       task.completedAt ?? null,
@@ -207,7 +214,7 @@ export async function updateReminderTask(task: ReminderTask): Promise<void> {
       baseline_latitude = ?, baseline_longitude = ?, baseline_accuracy_meters = ?,
       baseline_captured_at = ?, last_latitude = ?, last_longitude = ?,
       last_accuracy_meters = ?, last_location_at = ?, movement_confirmation_count = ?,
-      alarm_mode = ?,
+      alarm_mode = ?, alarm_phase = ?,
       created_at = ?, updated_at = ?, completed_at = ?
     WHERE id = ?`,
     [
@@ -228,6 +235,7 @@ export async function updateReminderTask(task: ReminderTask): Promise<void> {
       task.lastLocationAt ?? null,
       task.movementConfirmationCount,
       task.alarmMode,
+      task.alarmPhase,
       task.createdAt,
       task.updatedAt,
       task.completedAt ?? null,

@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS reminder_tasks (
   last_location_at TEXT,
   movement_confirmation_count INTEGER NOT NULL DEFAULT 0,
   alarm_mode TEXT NOT NULL DEFAULT 'audible',
+  alarm_phase TEXT NOT NULL DEFAULT 'initial',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   completed_at TEXT,
@@ -72,6 +73,14 @@ async function ensureMigrations(database: SQLite.SQLiteDatabase): Promise<void> 
   if (!columns.some((column) => column.name === 'alarm_mode')) {
     await database.execAsync(
       "ALTER TABLE reminder_tasks ADD COLUMN alarm_mode TEXT NOT NULL DEFAULT 'audible'",
+    );
+  }
+  if (!columns.some((column) => column.name === 'alarm_phase')) {
+    await database.execAsync(
+      "ALTER TABLE reminder_tasks ADD COLUMN alarm_phase TEXT NOT NULL DEFAULT 'initial'",
+    );
+    await database.execAsync(
+      "UPDATE reminder_tasks SET alarm_phase = 'leave' WHERE alarm_mode = 'vibration_only'",
     );
   }
 }

@@ -3,49 +3,77 @@ import AlarmScheduler, {
   type AlarmPermissionResponse,
 } from 'react-native-alarm-scheduler';
 
+import { initialAlarmId, leaveAlarmId } from '@/domain/alarm';
 import type { AlarmMode } from '@/domain/types';
 
-const ALARM_TITLE = 'Time to check your items';
+const INITIAL_ALARM_TITLE = 'Time to check your items';
+const LEAVE_ALARM_TITLE = 'You left the starting area';
 const ALARM_SCHEDULE_DELAY_MS = 2000;
+
+export type AlarmKind = 'initial' | 'leave';
 
 export interface TaskAlarmInput {
   taskId: string;
   flightNumber: string;
   alarmMode: AlarmMode;
+  phase: AlarmKind;
   triggerAtMs?: number;
 }
 
-function alarmBody(flightNumber: string, alarmMode: AlarmMode): string {
-  if (alarmMode === 'vibration_only') {
-    return `${flightNumber}: vibration-only alarm. Check your items before you leave.`;
+function alarmIdFor(input: Pick<TaskAlarmInput, 'taskId' | 'phase'>): string {
+  return input.phase === 'leave'
+    ? leaveAlarmId(input.taskId)
+    : initialAlarmId(input.taskId);
+}
+
+function alarmTitle(phase: AlarmKind): string {
+  return phase === 'leave' ? LEAVE_ALARM_TITLE : INITIAL_ALARM_TITLE;
+}
+
+function alarmBody(flightNumber: string, phase: AlarmKind): string {
+  if (phase === 'leave') {
+    return `${flightNumber}: vibration-only reminder. Stop to finish the task.`;
   }
-  return `${flightNumber}: check your bag before you leave for the airport.`;
+  return `${flightNumber}: check your bag before you leave. Stopping this alarm keeps monitoring until you leave the starting area.`;
+}
+
+function stopButtonTitle(phase: AlarmKind): string {
+  return phase === 'leave' ? 'Stop & finish' : 'Stop alarm';
 }
 
 export async function scheduleTaskAlarm(input: TaskAlarmInput): Promise<void> {
   const triggerAtMs = input.triggerAtMs ?? Date.now() + ALARM_SCHEDULE_DELAY_MS;
   const triggerDate = new Date(triggerAtMs);
+  const alarmId = alarmIdFor(input);
+  const title = alarmTitle(input.phase);
 
   await AlarmScheduler.scheduleAlarmAsync({
-    id: input.taskId,
+    id: alarmId,
     hour: triggerDate.getHours(),
     minute: triggerDate.getMinutes(),
     timestamp: triggerAtMs,
-    title: ALARM_TITLE,
+    title,
     ios: {
-      alertTitle: ALARM_TITLE,
+      alertTitle: title,
+      alertActionMode: 'default',
+      stopButtonTitle: stopButtonTitle(input.phase),
+      secondaryButtonTitle: 'Open app',
+      stopIntentBehavior: 'recordOnly',
+      secondaryButtonBehavior: 'openApp',
       silent: input.alarmMode === 'vibration_only',
     },
     android: {
       metadata: {
         taskId: input.taskId,
+        alarmId,
         flightNumber: input.flightNumber,
         alarmMode: input.alarmMode,
+        phase: input.phase,
       },
-      alertTitle: ALARM_TITLE,
-      alertBody: alarmBody(input.flightNumber, input.alarmMode),
+      alertTitle: title,
+      alertBody: alarmBody(input.flightNumber, input.phase),
       alertActionMode: 'default',
-      stopButtonTitle: 'Stop alarm',
+      stopButtonTitle: stopButtonTitle(input.phase),
       secondaryButtonTitle: 'Open app',
       stopIntentBehavior: 'recordOnly',
       secondaryButtonBehavior: 'openApp',
@@ -61,20 +89,40 @@ export async function scheduleTaskAlarm(input: TaskAlarmInput): Promise<void> {
   });
 }
 
-export async function cancelTaskAlarm(taskId: string): Promise<void> {
-  await AlarmScheduler.cancelAlarmAsync(taskId);
+export async function cancelTaskAlarm(alarmId: string): Promise<void> {
+  await AlarmScheduler.cancelAlarmAsync(alarmId);
 }
 
-export async function completeTaskAlarm(taskId: string): Promise<void> {
+export async function completeTaskAlarm(alarmId: string): Promise<void> {
   try {
-    await AlarmScheduler.completeNativeAlarmAsync(taskId);
+    await AlarmScheduler.completeNativeAlarmAsync(alarmId);
   } catch (error) {
     console.warn('[alarm] Failed to complete native alarm', error);
   }
 }
 
-export async function switchTaskAlarmMode(input: TaskAlarmInput): Promise<void> {
-  await cancelTaskAlarm(input.taskId);
+export async function completeAllTaskAlarms(taskId: string): Promise<void> {
+  await Promise.all([
+    completeTaskAlarm(initialAlarmId(taskId)),
+    completeTaskAlarm(leaveAlarmId(taskId)),
+  ]);
+}
+
+export async function startLeaveAlarm(input: {
+  taskId: string;
+  flightNumber: string;
+}): Promise<void> {
+  await cancelTaskAlarm(initialAlarmId(input.taskId));
+  await scheduleTaskAlarm({
+    taskId: input.taskId,
+    flightNumber: input.flightNumber,
+    alarmMode: 'vibration_only',
+    phase: 'leave',
+  });
+}
+
+async function replaceTaskAlarm(input: TaskAlarmInput): Promise<void> {
+  await cancelTaskAlarm(alarmIdFor(input));
   await scheduleTaskAlarm({
     ...input,
     triggerAtMs: input.triggerAtMs ?? Date.now() + ALARM_SCHEDULE_DELAY_MS,
@@ -82,19 +130,20 @@ export async function switchTaskAlarmMode(input: TaskAlarmInput): Promise<void> 
 }
 
 /**
- * Makes the native alarm match the persisted task mode. If the alarm is missing
- * (for example after a reboot or app update), it is re-created immediately. If
- * the alarm exists with the wrong sound mode, it is replaced.
+ * Makes the native alarm for the current phase match the persisted task state.
+ * If the alarm is missing (for example after a reboot or app update), it is
+ * re-created immediately. If it has the wrong sound mode, it is replaced.
  */
 export async function ensureTaskAlarm(input: TaskAlarmInput): Promise<void> {
+  const alarmId = alarmIdFor(input);
   const [scheduled, context] = await Promise.all([
     AlarmScheduler.getScheduledAlarmsAsync(),
     AlarmScheduler.getCurrentAlarmContextAsync(),
   ]);
 
   const exists =
-    scheduled.some((alarm) => alarm.id === input.taskId) ||
-    context?.id === input.taskId;
+    scheduled.some((alarm) => alarm.id === alarmId) ||
+    context?.id === alarmId;
 
   if (!exists) {
     await scheduleTaskAlarm(input);
@@ -102,11 +151,11 @@ export async function ensureTaskAlarm(input: TaskAlarmInput): Promise<void> {
   }
 
   try {
-    const debug = await AlarmScheduler.getNativeAlarmDebugStateAsync(input.taskId);
+    const debug = await AlarmScheduler.getNativeAlarmDebugStateAsync(alarmId);
     const isSilent = debug.sound === 'silent';
     const shouldBeSilent = input.alarmMode === 'vibration_only';
     if (isSilent !== shouldBeSilent) {
-      await switchTaskAlarmMode(input);
+      await replaceTaskAlarm(input);
     }
   } catch (error) {
     console.warn('[alarm] Could not inspect native alarm mode', error);
