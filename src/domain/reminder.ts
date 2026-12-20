@@ -3,9 +3,10 @@ import type { ReminderState, ReminderTask } from './types';
 const TRANSITIONS: Record<ReminderState, readonly ReminderState[]> = {
   draft: ['scheduled', 'missed', 'failed', 'cancelled'],
   scheduled: ['monitoring', 'cancelled', 'missed', 'failed'],
-  monitoring: ['dismissed', 'movement_triggered', 'failed'],
+  monitoring: ['dismissed', 'failed'],
   dismissed: ['completed'],
-  movement_triggered: ['completed'],
+  // Legacy state from the earlier movement-ends-task demo. It is not entered by new tasks.
+  movement_triggered: [],
   completed: [],
   failed: [],
   cancelled: [],

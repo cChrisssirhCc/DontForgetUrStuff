@@ -28,6 +28,7 @@
         "ACCESS_FINE_LOCATION",
         "ACCESS_BACKGROUND_LOCATION",
         "POST_NOTIFICATIONS",
+        "SCHEDULE_EXACT_ALARM",
         "VIBRATE",
         "FOREGROUND_SERVICE",
         "FOREGROUND_SERVICE_LOCATION"
@@ -53,10 +54,9 @@
         }
       ],
       [
-        "expo-notifications",
+        "react-native-alarm-scheduler",
         {
-          "icon": "./assets/images/notification-icon.png",
-          "color": "#F5A524"
+          "alarmKitUsageDescription": "Allow DontForgetUrStuff to schedule an alarm that reminds you to check your items before heading to the airport."
         }
       ]
     ],

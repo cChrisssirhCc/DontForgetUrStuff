@@ -3,14 +3,18 @@ export type ReminderState =
   | 'scheduled'
   | 'monitoring'
   | 'dismissed'
+  /** Legacy value from the earlier movement-ends-task demo. New tasks do not enter it. */
   | 'movement_triggered'
   | 'completed'
   | 'failed'
   | 'cancelled'
   | 'missed';
 
+export type AlarmMode = 'audible' | 'vibration_only';
+
 export type ReminderEndReason =
   | 'user_dismissed'
+  /** Legacy value from the earlier movement-ends-task demo. */
   | 'movement_over_100m'
   | 'user_cancelled'
   | 'missed'
@@ -60,9 +64,7 @@ export interface ReminderTask {
   lastAccuracyMeters?: number;
   lastLocationAt?: string;
   movementConfirmationCount: number;
-  nextReminderAt?: string;
-  notificationIds: string[];
-  lastScheduledReminderAt?: string;
+  alarmMode: AlarmMode;
   createdAt: string;
   updatedAt: string;
   completedAt?: string;

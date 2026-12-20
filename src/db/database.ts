@@ -51,9 +51,7 @@ CREATE TABLE IF NOT EXISTS reminder_tasks (
   last_accuracy_meters REAL,
   last_location_at TEXT,
   movement_confirmation_count INTEGER NOT NULL DEFAULT 0,
-  next_reminder_at TEXT,
-  notification_ids TEXT NOT NULL DEFAULT '[]',
-  last_scheduled_reminder_at TEXT,
+  alarm_mode TEXT NOT NULL DEFAULT 'audible',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   completed_at TEXT,
@@ -67,9 +65,21 @@ CREATE INDEX IF NOT EXISTS reminder_tasks_state_idx
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
 
+async function ensureMigrations(database: SQLite.SQLiteDatabase): Promise<void> {
+  const columns = await database.getAllAsync<{ name: string }>(
+    'PRAGMA table_info(reminder_tasks)',
+  );
+  if (!columns.some((column) => column.name === 'alarm_mode')) {
+    await database.execAsync(
+      "ALTER TABLE reminder_tasks ADD COLUMN alarm_mode TEXT NOT NULL DEFAULT 'audible'",
+    );
+  }
+}
+
 async function openDatabase(): Promise<SQLite.SQLiteDatabase> {
   const database = await SQLite.openDatabaseAsync(DATABASE_NAME);
   await database.execAsync(SCHEMA);
+  await ensureMigrations(database);
   return database;
 }
 

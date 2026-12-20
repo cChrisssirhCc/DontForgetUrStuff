@@ -9,7 +9,7 @@ import { Screen } from '@/components/Screen';
 import { StatusBadge } from '@/components/StatusBadge';
 import { colors, spacing } from '@/constants/theme';
 import { haversineDistanceMeters } from '@/domain/location';
-import { getNextReminderAt, isDue } from '@/domain/time';
+import { isDue } from '@/domain/time';
 import { useNow } from '@/hooks/useNow';
 import { getActiveTask, useReminderStore } from '@/store/useReminderStore';
 import {
@@ -46,8 +46,8 @@ export default function HomeScreen() {
           <AppText variant="label">Pre-flight check</AppText>
           <AppText variant="title">Ready before you go.</AppText>
           <AppText variant="caption">
-            A reminder that starts early enough to check your essentials, then stops when you
-            leave the starting point.
+            An alarm that starts early enough to check your essentials and keeps ringing until
+            you stop it.
           </AppText>
         </View>
 
@@ -73,7 +73,7 @@ export default function HomeScreen() {
                 )} ${active.flight.departureTimeZone}`}
               />
               <InfoRow
-                label="Reminder start (your time)"
+                label="Alarm start (your time)"
                 value={formatDeviceDateTime(active.task.scheduledStartTimeUtc)}
               />
               <InfoRow
@@ -84,7 +84,7 @@ export default function HomeScreen() {
 
             {active.task.state === 'scheduled' ? (
               <View style={styles.countdownBox}>
-                <AppText variant="label">Reminder starts in</AppText>
+                <AppText variant="label">Alarm starts in</AppText>
                 <AppText variant="title">{formatCountdown(active.task.scheduledStartTimeUtc, now)}</AppText>
                 {startupNotice && startupNotice.taskId === active.task.id ? (
                   <AppText style={styles.warningText}>{startupNotice.message}</AppText>
@@ -101,6 +101,10 @@ export default function HomeScreen() {
             ) : active.task.state === 'monitoring' ? (
               <View style={styles.monitoringBox}>
                 <AppText variant="label">Monitoring now</AppText>
+                <InfoRow
+                  label="Alarm"
+                  value={active.task.alarmMode === 'vibration_only' ? 'Vibration only' : 'Audible'}
+                />
                 {active.task.baselineLatitude !== undefined &&
                 active.task.baselineLongitude !== undefined &&
                 active.task.lastLatitude !== undefined &&
@@ -133,32 +137,24 @@ export default function HomeScreen() {
                 ) : (
                   <AppText variant="caption">Waiting for the next location update…</AppText>
                 )}
-                {active.task.baselineCapturedAt ? (
-                  <InfoRow
-                    label="Next reminder"
-                    value={
-                      nextReminderText(active.task.baselineCapturedAt, now)
-                    }
-                  />
-                ) : null}
               </View>
             ) : null}
 
             <Button
-              title="Open reminder"
+              title="Open task"
               onPress={() => router.push({ pathname: '/task/[id]', params: { id: active.task.id } })}
               style={styles.openButton}
             />
           </Card>
         ) : (
           <Card style={styles.emptyCard}>
-            <AppText variant="heading">No active reminder</AppText>
+            <AppText variant="heading">No active task</AppText>
             <AppText variant="caption">
-              Enter a flight and an estimated travel time. The reminder starts three hours
-              before departure, minus the travel estimate.
+              Enter a flight and an estimated travel time. The alarm starts three hours before
+              departure, minus the travel estimate.
             </AppText>
             <Button
-              title="Create reminder"
+              title="Create task"
               onPress={() => router.push('/flight/create')}
               style={styles.emptyButton}
             />
@@ -177,6 +173,8 @@ export default function HomeScreen() {
             • Flight lookup and route ETA are manual; no API keys are needed.{'\n'}
             • The app must be open when a task starts. Background start while the app is closed
             is not implemented yet.{'\n'}
+            • The alarm keeps ringing until you stop it. Moving more than 100 m switches it to
+            vibration-only.{'\n'}
             • Android uses a foreground location service, so a persistent notification appears
             while monitoring is active.
           </AppText>
@@ -184,14 +182,6 @@ export default function HomeScreen() {
       </ScrollView>
     </Screen>
   );
-}
-
-function nextReminderText(monitoringStartedAtUtc: string, now: Date): string {
-  const next = getNextReminderAt(monitoringStartedAtUtc, now);
-  if (!next) {
-    return '—';
-  }
-  return `${formatDeviceDateTime(next)} · in ${formatCountdown(next, now)}`;
 }
 
 const styles = StyleSheet.create({

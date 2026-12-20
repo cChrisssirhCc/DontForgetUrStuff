@@ -78,7 +78,7 @@ export function getStatusLabel(task: ReminderTask): string {
     case 'monitoring':
       return 'Monitoring';
     case 'dismissed':
-      return 'Dismissed';
+      return 'Stopped';
     case 'movement_triggered':
       return 'Left the area';
     case 'completed':
@@ -86,7 +86,7 @@ export function getStatusLabel(task: ReminderTask): string {
         return 'Left the area';
       }
       if (task.endReason === 'user_dismissed') {
-        return 'Dismissed';
+        return 'Stopped';
       }
       return 'Completed';
     case 'failed':
@@ -120,11 +120,11 @@ export function getStatusTone(task: ReminderTask): StatusTone {
 export function formatEndReason(endReason: ReminderEndReason): string {
   switch (endReason) {
     case 'user_dismissed':
-      return 'Dismissed by the user';
+      return 'Stopped by the user';
     case 'movement_over_100m':
       return 'Moved more than 100 m from the starting point';
     case 'user_cancelled':
-      return 'Cancelled before the reminder started';
+      return 'Cancelled before the alarm started';
     case 'missed':
       return 'The reminder start time passed before the task started';
     case 'system_or_runtime_failure':

@@ -1,5 +1,4 @@
 import * as Location from 'expo-location';
-import { Vibration } from 'react-native';
 
 import {
   getActiveTaskDetails,
@@ -13,7 +12,7 @@ import {
 import { evaluateMovementSamples, isValidAccuracy } from '@/domain/location';
 import { canCancel, canDismiss } from '@/domain/reminder';
 import { parseNewTaskInput } from '@/domain/taskInput';
-import { getNextReminderAt, isDue, isPast } from '@/domain/time';
+import { isDue, isPast } from '@/domain/time';
 import type {
   Flight,
   LocationFix,
@@ -26,16 +25,18 @@ import type {
 } from '@/domain/types';
 
 import {
+  clearPendingAlarmActions,
+  completeTaskAlarm,
+  ensureTaskAlarm,
+  getPendingAlarmActions,
+  scheduleTaskAlarm,
+  switchTaskAlarmMode,
+} from './alarm';
+import {
   hasLocationMonitoringStarted,
   startLocationMonitoring,
   stopLocationMonitoring,
 } from './locationMonitor';
-import {
-  cancelScheduledNotifications,
-  cleanupNotifications,
-  presentImmediateReminder,
-  scheduleFutureReminders,
-} from './notifications';
 import {
   getMonitoringPermissions,
   hasRequiredMonitoringPermissions,
@@ -133,16 +134,9 @@ async function markMissedInternal(task: ReminderTask, now: Date): Promise<Remind
   };
   await updateReminderTask(missed);
   startupStates.delete(task.id);
-  await cleanupNotifications(task.notificationIds);
+  await completeTaskAlarm(task.id);
   await stopLocationMonitoringIfIdle();
-  const cleared: ReminderTask = {
-    ...missed,
-    notificationIds: [],
-    nextReminderAt: undefined,
-    lastScheduledReminderAt: undefined,
-  };
-  await updateReminderTask(cleared);
-  return cleared;
+  return missed;
 }
 
 async function markTaskFailedInternal(
@@ -158,16 +152,31 @@ async function markTaskFailedInternal(
   await updateReminderTask(failed);
   startupStates.delete(task.id);
   startingTaskIds.delete(task.id);
-  await cleanupNotifications(task.notificationIds);
+  await completeTaskAlarm(task.id);
   await stopLocationMonitoringIfIdle();
-  const cleared: ReminderTask = {
-    ...failed,
-    notificationIds: [],
-    nextReminderAt: undefined,
-    lastScheduledReminderAt: undefined,
-  };
-  await updateReminderTask(cleared);
-  return cleared;
+  return failed;
+}
+
+async function processPendingAlarmStopActionsInternal(): Promise<boolean> {
+  const actions = await getPendingAlarmActions();
+  let changed = false;
+
+  for (const action of actions) {
+    if (action.action !== 'nativeStop' && action.action !== 'dismiss') {
+      continue;
+    }
+
+    const details = await getTaskDetails(action.alarmId);
+    if (details?.task.state === 'monitoring') {
+      await dismissTaskInternal(action.alarmId);
+      changed = true;
+    } else {
+      await completeTaskAlarm(action.alarmId);
+    }
+    await clearPendingAlarmActions([action.id]);
+  }
+
+  return changed;
 }
 
 async function handleStartupFailure(
@@ -246,7 +255,7 @@ async function createTaskInternal(input: NewTaskInput): Promise<ReminderTask> {
     estimatedTravelSeconds: parsed.estimatedTravelSeconds,
     scheduledStartTimeUtc: parsed.scheduledStartTimeUtc,
     movementConfirmationCount: 0,
-    notificationIds: [],
+    alarmMode: 'audible',
     createdAt: nowIso,
     updatedAt: nowIso,
   };
@@ -280,14 +289,8 @@ async function cancelTaskInternal(taskId: string): Promise<void> {
   await updateReminderTask(cancelled);
   startupStates.delete(task.id);
   startingTaskIds.delete(task.id);
-  await cleanupNotifications(task.notificationIds);
+  await completeTaskAlarm(task.id);
   await stopLocationMonitoringIfIdle();
-  await updateReminderTask({
-    ...cancelled,
-    notificationIds: [],
-    nextReminderAt: undefined,
-    lastScheduledReminderAt: undefined,
-  });
 }
 
 async function completeUserDismissal(task: ReminderTask, now: Date): Promise<void> {
@@ -299,16 +302,13 @@ async function completeUserDismissal(task: ReminderTask, now: Date): Promise<voi
   };
   await updateReminderTask(dismissed);
   startupStates.delete(task.id);
-  await cleanupNotifications(task.notificationIds);
+  await completeTaskAlarm(task.id);
   await stopLocationMonitoringIfIdle();
 
   const completed: ReminderTask = {
     ...dismissed,
     state: 'completed',
     completedAt: now.toISOString(),
-    notificationIds: [],
-    nextReminderAt: undefined,
-    lastScheduledReminderAt: undefined,
     updatedAt: now.toISOString(),
   };
   await updateReminderTask(completed);
@@ -389,9 +389,7 @@ async function attemptStartScheduledTask(
       lastAccuracyMeters: position.coords.accuracy ?? undefined,
       lastLocationAt: capturedAt,
       movementConfirmationCount: 0,
-      notificationIds: [],
-      nextReminderAt: undefined,
-      lastScheduledReminderAt: undefined,
+      alarmMode: task.alarmMode,
       updatedAt: capturedAt,
     };
 
@@ -402,38 +400,14 @@ async function attemptStartScheduledTask(
       throw error;
     }
 
-    let immediateNotificationId: string;
     try {
-      immediateNotificationId = await presentImmediateReminder(task.id, flightNumber);
+      await scheduleTaskAlarm({
+        taskId: task.id,
+        flightNumber,
+        alarmMode: monitoringTask.alarmMode,
+      });
     } catch {
       await markTaskFailedInternal(monitoringTask, new Date());
-      return { changed: true, notice: null };
-    }
-
-    const taskWithImmediate: ReminderTask = {
-      ...monitoringTask,
-      notificationIds: [immediateNotificationId],
-      updatedAt: new Date().toISOString(),
-    };
-    await updateReminderTask(taskWithImmediate);
-
-    try {
-      const schedule = await scheduleFutureReminders(
-        task.id,
-        flightNumber,
-        capturedAt,
-        new Date(),
-      );
-      const fullyStartedTask: ReminderTask = {
-        ...taskWithImmediate,
-        notificationIds: [immediateNotificationId, ...schedule.notificationIds],
-        nextReminderAt: schedule.nextReminderAt ?? undefined,
-        lastScheduledReminderAt: schedule.lastScheduledReminderAt ?? undefined,
-        updatedAt: new Date().toISOString(),
-      };
-      await updateReminderTask(fullyStartedTask);
-    } catch {
-      await markTaskFailedInternal(taskWithImmediate, new Date());
       return { changed: true, notice: null };
     }
 
@@ -470,18 +444,6 @@ async function advanceActiveTasksInternal(now: Date): Promise<AdvanceResult> {
 
   if (task.state === 'monitoring') {
     startupStates.delete(task.id);
-    if (!task.baselineCapturedAt) {
-      return { changed: false, notice: null };
-    }
-    const nextReminderAt = getNextReminderAt(task.baselineCapturedAt, now);
-    if (nextReminderAt && nextReminderAt !== task.nextReminderAt) {
-      await updateReminderTask({
-        ...task,
-        nextReminderAt,
-        updatedAt: now.toISOString(),
-      });
-      return { changed: true, notice: null };
-    }
   }
 
   return { changed: false, notice: null };
@@ -494,7 +456,7 @@ async function processLocationFixesInternal(fixes: LocationFix[]): Promise<void>
     return;
   }
 
-  const { task } = active;
+  const { task, flight } = active;
   if (
     task.baselineLatitude === undefined ||
     task.baselineLongitude === undefined ||
@@ -536,41 +498,35 @@ async function processLocationFixesInternal(fixes: LocationFix[]): Promise<void>
     };
   }
 
-  if (evaluation.triggered) {
-    const movementTriggered: ReminderTask = {
-      ...updated,
-      state: 'movement_triggered',
-      endReason: 'movement_over_100m',
-      updatedAt: nowIso,
-    };
-    await updateReminderTask(movementTriggered);
-
-    try {
-      Vibration.vibrate(600);
-    } catch (error) {
-      console.warn('[movement] Failed to vibrate', error);
+  if (evaluation.triggered && task.alarmMode === 'audible') {
+    const stopped = await processPendingAlarmStopActionsInternal();
+    if (stopped) {
+      const refreshed = await getTaskDetails(task.id);
+      if (!refreshed || refreshed.task.state !== 'monitoring') {
+        return;
+      }
     }
 
-    await cleanupNotifications(movementTriggered.notificationIds);
-    await stopLocationMonitoringIfIdle();
-
-    const completed: ReminderTask = {
-      ...movementTriggered,
-      state: 'completed',
-      completedAt: nowIso,
-      notificationIds: [],
-      nextReminderAt: undefined,
-      lastScheduledReminderAt: undefined,
+    const vibrationOnlyTask: ReminderTask = {
+      ...updated,
+      alarmMode: 'vibration_only',
       updatedAt: nowIso,
     };
-    await updateReminderTask(completed);
+    await updateReminderTask(vibrationOnlyTask);
+
+    try {
+      await switchTaskAlarmMode({
+        taskId: task.id,
+        flightNumber: flight.flightNumber,
+        alarmMode: 'vibration_only',
+      });
+    } catch (error) {
+      console.warn('[alarm] Could not switch to vibration-only alarm', error);
+      await markTaskFailedInternal(vibrationOnlyTask, new Date());
+    }
     return;
   }
 
-  const nextReminderAt = getNextReminderAt(task.baselineCapturedAt, now);
-  if (nextReminderAt) {
-    updated = { ...updated, nextReminderAt };
-  }
   await updateReminderTask(updated);
 }
 
@@ -581,8 +537,8 @@ async function recoverOnColdStartInternal(): Promise<{ changed: boolean }> {
 
   const now = new Date();
   const nowIso = now.toISOString();
+  let changed = await processPendingAlarmStopActionsInternal();
   const details = await getAllTaskDetails();
-  let changed = false;
 
   for (const { task, flight } of details) {
     if (task.state === 'scheduled') {
@@ -594,15 +550,12 @@ async function recoverOnColdStartInternal(): Promise<{ changed: boolean }> {
     }
 
     if (task.state === 'dismissed' || task.state === 'movement_triggered') {
-      await cleanupNotifications(task.notificationIds);
+      await completeTaskAlarm(task.id);
       await stopLocationMonitoringIfIdle();
       const completed: ReminderTask = {
         ...task,
         state: 'completed',
         completedAt: nowIso,
-        notificationIds: [],
-        nextReminderAt: undefined,
-        lastScheduledReminderAt: undefined,
         updatedAt: nowIso,
       };
       await updateReminderTask(completed);
@@ -633,38 +586,21 @@ async function recoverOnColdStartInternal(): Promise<{ changed: boolean }> {
       }
 
       try {
-        await cancelScheduledNotifications(task.notificationIds);
-        const schedule = await scheduleFutureReminders(
-          task.id,
-          flight.flightNumber,
-          task.baselineCapturedAt,
-          now,
-        );
-        await updateReminderTask({
-          ...task,
-          notificationIds: schedule.notificationIds,
-          nextReminderAt: schedule.nextReminderAt ?? undefined,
-          lastScheduledReminderAt: schedule.lastScheduledReminderAt ?? undefined,
-          updatedAt: nowIso,
+        await ensureTaskAlarm({
+          taskId: task.id,
+          flightNumber: flight.flightNumber,
+          alarmMode: task.alarmMode,
         });
       } catch {
         await markTaskFailedInternal(task, now);
+        changed = true;
+        continue;
       }
-      changed = true;
       continue;
     }
 
-    if (task.state === 'failed' && task.notificationIds.length > 0) {
-      await cleanupNotifications(task.notificationIds);
-      await stopLocationMonitoringIfIdle();
-      await updateReminderTask({
-        ...task,
-        notificationIds: [],
-        nextReminderAt: undefined,
-        lastScheduledReminderAt: undefined,
-        updatedAt: nowIso,
-      });
-      changed = true;
+    if (task.state === 'failed') {
+      await completeTaskAlarm(task.id);
     }
   }
 
@@ -675,8 +611,8 @@ async function recoverOnColdStartInternal(): Promise<{ changed: boolean }> {
 
 async function onAppForegroundInternal(): Promise<{ changed: boolean }> {
   const now = new Date();
+  let changed = await processPendingAlarmStopActionsInternal();
   const details = await getAllTaskDetails();
-  let changed = false;
 
   for (const { task, flight } of details) {
     if (task.state !== 'monitoring') {
@@ -697,6 +633,17 @@ async function onAppForegroundInternal(): Promise<{ changed: boolean }> {
         await markTaskFailedInternal(task, now);
         changed = true;
       }
+    }
+
+    try {
+      await ensureTaskAlarm({
+        taskId: task.id,
+        flightNumber: flight.flightNumber,
+        alarmMode: task.alarmMode,
+      });
+    } catch {
+      await markTaskFailedInternal(task, now);
+      changed = true;
     }
   }
 

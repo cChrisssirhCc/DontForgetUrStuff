@@ -1,8 +1,6 @@
 import { DateTime } from 'luxon';
 
 export const REMINDER_LEAD_SECONDS = 3 * 60 * 60;
-export const PERIODIC_REMINDER_INTERVAL_SECONDS = 30 * 60;
-export const REMINDER_BATCH_HORIZON_HOURS = 24;
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_PATTERN = /^\d{2}:\d{2}$/;
@@ -102,52 +100,4 @@ export function isDue(iso: string, now: Date = new Date()): boolean {
     return false;
   }
   return now.getTime() >= timestamp;
-}
-
-export function getNextReminderAt(
-  monitoringStartedAtUtc: string,
-  now: Date = new Date(),
-): string | null {
-  const start = DateTime.fromISO(monitoringStartedAtUtc, { zone: 'utc' });
-  if (!start.isValid) {
-    return null;
-  }
-
-  const elapsedMs = Math.max(0, now.getTime() - start.toMillis());
-  const nextIndex = Math.floor(elapsedMs / (PERIODIC_REMINDER_INTERVAL_SECONDS * 1000)) + 1;
-  return toIso(start.plus({ seconds: nextIndex * PERIODIC_REMINDER_INTERVAL_SECONDS }), 'next reminder');
-}
-
-export function getFutureReminderTimes(
-  monitoringStartedAtUtc: string,
-  after: Date = new Date(),
-  horizonHours: number = REMINDER_BATCH_HORIZON_HOURS,
-): string[] {
-  const start = DateTime.fromISO(monitoringStartedAtUtc, { zone: 'utc' });
-  if (!start.isValid) {
-    return [];
-  }
-
-  const intervalMs = PERIODIC_REMINDER_INTERVAL_SECONDS * 1000;
-  const startMs = start.toMillis();
-  const afterMs = Math.max(after.getTime(), startMs);
-  const horizonMs = afterMs + horizonHours * 60 * 60 * 1000;
-  const firstIndex = Math.floor((afterMs - startMs) / intervalMs) + 1;
-  const lastIndex = Math.floor((horizonMs - startMs) / intervalMs);
-
-  const times: string[] = [];
-  for (let index = firstIndex; index <= lastIndex; index += 1) {
-    times.push(
-      toIso(start.plus({ seconds: index * PERIODIC_REMINDER_INTERVAL_SECONDS }), 'reminder time'),
-    );
-  }
-  return times;
-}
-
-export function addSeconds(iso: string, seconds: number): string {
-  const dt = DateTime.fromISO(iso, { zone: 'utc' });
-  if (!dt.isValid) {
-    throw new Error('Invalid UTC timestamp.');
-  }
-  return toIso(dt.plus({ seconds }), 'timestamp');
 }

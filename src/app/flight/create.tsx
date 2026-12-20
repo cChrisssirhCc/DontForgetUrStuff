@@ -1,9 +1,9 @@
 import { DateTime } from 'luxon';
 import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
-  Linking,
+  AppState,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,6 +15,7 @@ import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { Field } from '@/components/Field';
 import { InfoRow } from '@/components/InfoRow';
+import { PermissionRow } from '@/components/PermissionRow';
 import { Screen } from '@/components/Screen';
 import { colors, radius, spacing } from '@/constants/theme';
 import { parseNewTaskInput } from '@/domain/taskInput';
@@ -23,7 +24,13 @@ import type { NewTaskInput } from '@/domain/types';
 import { useNow } from '@/hooks/useNow';
 import {
   getMissingPermissionsMessage,
-  requestMonitoringPermissions,
+  getMonitoringPermissions,
+  hasRequiredMonitoringPermissions,
+  openAlarmSettings,
+  openFullScreenIntentSettings,
+  requestLocationPermission,
+  requestNotificationPermission,
+  type MonitoringPermissions,
 } from '@/services/permissions';
 import { useReminderStore } from '@/store/useReminderStore';
 import {
@@ -70,6 +77,25 @@ export default function CreateReminderScreen() {
   const [travelMinutes, setTravelMinutes] = useState('45');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [permissions, setPermissions] = useState<MonitoringPermissions | null>(null);
+
+  const refreshPermissions = useCallback(async () => {
+    try {
+      setPermissions(await getMonitoringPermissions());
+    } catch (permissionError) {
+      console.warn('[permissions] Could not read permission status', permissionError);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshPermissions();
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void refreshPermissions();
+      }
+    });
+    return () => subscription.remove();
+  }, [refreshPermissions]);
 
   const input = useMemo<NewTaskInput>(
     () => ({
@@ -143,6 +169,48 @@ export default function CreateReminderScreen() {
     setError(null);
   };
 
+  const handleGrantNotifications = async () => {
+    try {
+      await requestNotificationPermission();
+      await refreshPermissions();
+    } catch {
+      setError('Could not request notification permission.');
+    }
+  };
+
+  const handleGrantLocation = async () => {
+    try {
+      await requestLocationPermission();
+      await refreshPermissions();
+    } catch {
+      setError('Could not request location permission.');
+    }
+  };
+
+  const handleOpenAlarmSettings = async () => {
+    try {
+      const opened = await openAlarmSettings();
+      if (!opened) {
+        setError('Alarm settings are not available on this device.');
+      }
+      await refreshPermissions();
+    } catch {
+      setError('Could not open alarm settings.');
+    }
+  };
+
+  const handleOpenFullScreenSettings = async () => {
+    try {
+      const opened = await openFullScreenIntentSettings();
+      if (!opened) {
+        setError('Full-screen alert settings are not available on this device.');
+      }
+      await refreshPermissions();
+    } catch {
+      setError('Could not open full-screen alert settings.');
+    }
+  };
+
   const handleSubmit = async () => {
     setError(null);
 
@@ -159,21 +227,12 @@ export default function CreateReminderScreen() {
 
     setSubmitting(true);
     try {
-      const permissions = await requestMonitoringPermissions();
-      const missing = getMissingPermissionsMessage(permissions);
-      if (missing) {
+      const currentPermissions = await getMonitoringPermissions();
+      setPermissions(currentPermissions);
+      if (!hasRequiredMonitoringPermissions(currentPermissions)) {
         Alert.alert(
           'Permissions needed',
-          `${missing}\n\nYou can enable the permissions in system settings.`,
-          [
-            { text: 'Not now', style: 'cancel' },
-            {
-              text: 'Open settings',
-              onPress: () => {
-                void Linking.openSettings();
-              },
-            },
-          ],
+          `${getMissingPermissionsMessage(currentPermissions) ?? 'Complete the permissions above.'}\n\nUse the Permissions section on this screen, then try again.`,
         );
         return;
       }
@@ -181,14 +240,14 @@ export default function CreateReminderScreen() {
       const task = await createTask(input);
       if (task.state === 'missed') {
         Alert.alert(
-          'Reminder start time already passed',
-          'The task was saved as missed and will not run. Choose a later departure time to create a live reminder.',
+          'Alarm start time already passed',
+          'The task was saved as missed and will not run. Choose a later departure time to create a live task.',
         );
       }
       router.replace({ pathname: '/task/[id]', params: { id: task.id } });
     } catch (submitError) {
       Alert.alert(
-        'Could not create reminder',
+        'Could not create task',
         submitError instanceof Error ? submitError.message : 'Unknown error',
       );
     } finally {
@@ -213,7 +272,7 @@ export default function CreateReminderScreen() {
         <Card style={styles.demoCard}>
           <AppText variant="label">Demo helper</AppText>
           <AppText variant="caption">
-            Load an example flight and make the reminder start in about one minute. Keep the
+            Load an example flight and make the alarm start in about one minute. Keep the
             app open after creating it.
           </AppText>
           <View style={styles.demoButtonRow}>
@@ -330,12 +389,12 @@ export default function CreateReminderScreen() {
               )} ${preview.input.departureTimeZone}`}
             />
             <InfoRow
-              label="Reminder start (your time)"
+              label="Alarm start (your time)"
               value={formatDeviceDateTime(preview.scheduledStartTimeUtc)}
             />
             {deviceTimeZone !== preview.input.departureTimeZone ? (
               <InfoRow
-                label="Reminder start (airport time)"
+                label="Alarm start (airport time)"
                 value={formatDateTimeInZone(
                   preview.scheduledStartTimeUtc,
                   preview.input.departureTimeZone,
@@ -344,7 +403,7 @@ export default function CreateReminderScreen() {
             ) : null}
             {isPast(preview.scheduledStartTimeUtc, now) ? (
               <AppText style={styles.warningText}>
-                This start time has already passed. Creating the reminder will save it as
+                This start time has already passed. Creating the task will save it as
                 missed.
               </AppText>
             ) : (
@@ -358,7 +417,7 @@ export default function CreateReminderScreen() {
             <AppText variant="label">Timing preview</AppText>
             <AppText variant="caption">
               Enter a valid flight number, date, airport code, local departure time, time
-              zone, and travel estimate to calculate the reminder start.
+              zone, and travel estimate to calculate the alarm start.
             </AppText>
           </Card>
         )}
@@ -366,16 +425,75 @@ export default function CreateReminderScreen() {
         <Card style={styles.permissionCard}>
           <AppText variant="label">Permissions</AppText>
           <AppText variant="caption">
-            Creating a reminder will ask for notification and location permissions. Location
-            is used only while a reminder is active. On Android, monitoring runs with a
-            foreground service and shows a persistent notification.
+            A full alarm needs Notifications, Location, and Alarms &amp; reminders.
+            Full-screen alerts let it take over a locked screen.
           </AppText>
+          {permissions ? (
+            <>
+              <PermissionRow
+                label="Notifications"
+                description="Used for the alarm and the ongoing location notification."
+                granted={permissions.notifications}
+                actionLabel="Grant"
+                onPress={() => {
+                  void handleGrantNotifications();
+                }}
+              />
+              <PermissionRow
+                label="Location"
+                description="Used only while a task is active."
+                granted={permissions.foregroundLocation}
+                actionLabel="Grant"
+                onPress={() => {
+                  void handleGrantLocation();
+                }}
+              />
+              {permissions.backgroundRequired ? (
+                <PermissionRow
+                  label="Background location"
+                  description="Required on iOS while a task is active."
+                  granted={permissions.backgroundLocation}
+                  actionLabel="Grant"
+                  onPress={() => {
+                    void handleGrantLocation();
+                  }}
+                />
+              ) : null}
+              <PermissionRow
+                label="Alarms & reminders"
+                description="Allows the alarm to ring at the scheduled time."
+                granted={permissions.exactAlarm}
+                actionLabel="Open settings"
+                onPress={() => {
+                  void handleOpenAlarmSettings();
+                }}
+              />
+              <PermissionRow
+                label="Full-screen alerts"
+                description="Lets the alarm take over a locked screen."
+                optional
+                granted={permissions.fullScreenIntent}
+                actionLabel="Open settings"
+                onPress={() => {
+                  void handleOpenFullScreenSettings();
+                }}
+              />
+              {!permissions.fullScreenIntent ? (
+                <AppText variant="caption">
+                  Without full-screen alerts, the alarm still rings but may not take over a
+                  locked screen.
+                </AppText>
+              ) : null}
+            </>
+          ) : (
+            <AppText variant="caption">Checking permissions…</AppText>
+          )}
         </Card>
 
         {error ? <AppText style={styles.error}>{error}</AppText> : null}
 
         <Button
-          title="Create reminder"
+          title="Create task"
           onPress={() => {
             void handleSubmit();
           }}

@@ -115,7 +115,7 @@ export const useReminderStore = create<ReminderStoreState>()((set, get) => ({
   simulateMovement: async (taskId) => {
     const details = get().tasks.find(({ task }) => task.id === taskId);
     if (!details || details.task.state !== 'monitoring') {
-      throw new Error('The reminder must be monitoring before simulating movement.');
+      throw new Error('The task must be monitoring before simulating movement.');
     }
     if (
       details.task.baselineLatitude === undefined ||

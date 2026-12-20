@@ -18,7 +18,7 @@ function makeTask(overrides: Partial<ReminderTask> = {}): ReminderTask {
     estimatedTravelSeconds: 2700,
     scheduledStartTimeUtc: '2026-01-15T16:15:00.000Z',
     movementConfirmationCount: 0,
-    notificationIds: [],
+    alarmMode: 'audible',
     createdAt: '2026-01-15T12:00:00.000Z',
     updatedAt: '2026-01-15T12:00:00.000Z',
     ...overrides,
@@ -31,9 +31,9 @@ describe('reminder state machine', () => {
     expect(canTransition('scheduled', 'missed')).toBe(true);
     expect(canTransition('scheduled', 'cancelled')).toBe(true);
     expect(canTransition('monitoring', 'dismissed')).toBe(true);
-    expect(canTransition('monitoring', 'movement_triggered')).toBe(true);
+    expect(canTransition('monitoring', 'movement_triggered')).toBe(false);
     expect(canTransition('dismissed', 'completed')).toBe(true);
-    expect(canTransition('movement_triggered', 'completed')).toBe(true);
+    expect(canTransition('movement_triggered', 'completed')).toBe(false);
     expect(canTransition('monitoring', 'cancelled')).toBe(false);
     expect(canTransition('completed', 'monitoring')).toBe(false);
   });

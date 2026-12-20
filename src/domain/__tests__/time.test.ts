@@ -1,7 +1,5 @@
 import {
   calculateReminderTiming,
-  getFutureReminderTimes,
-  getNextReminderAt,
   isDue,
   isPast,
   isValidTimeZone,
@@ -70,41 +68,5 @@ describe('time comparisons', () => {
     expect(isPast('2026-01-15T16:15:00.000Z', now)).toBe(false);
     expect(isDue('2026-01-15T16:15:00.000Z', now)).toBe(true);
     expect(isDue('2026-01-15T16:15:00.001Z', now)).toBe(false);
-  });
-});
-
-describe('periodic reminder times', () => {
-  const startedAt = '2026-01-15T16:00:00.000Z';
-
-  it('returns the next 30-minute boundary after the supplied time', () => {
-    expect(getNextReminderAt(startedAt, new Date('2026-01-15T16:00:00.000Z'))).toBe(
-      '2026-01-15T16:30:00.000Z',
-    );
-    expect(getNextReminderAt(startedAt, new Date('2026-01-15T16:29:59.999Z'))).toBe(
-      '2026-01-15T16:30:00.000Z',
-    );
-    expect(getNextReminderAt(startedAt, new Date('2026-01-15T16:30:00.000Z'))).toBe(
-      '2026-01-15T17:00:00.000Z',
-    );
-  });
-
-  it('builds future reminder slots without the immediate reminder', () => {
-    expect(
-      getFutureReminderTimes(startedAt, new Date('2026-01-15T16:00:00.000Z'), 2),
-    ).toEqual([
-      '2026-01-15T16:30:00.000Z',
-      '2026-01-15T17:00:00.000Z',
-      '2026-01-15T17:30:00.000Z',
-      '2026-01-15T18:00:00.000Z',
-    ]);
-  });
-
-  it('skips slots that have already passed when rescheduling', () => {
-    expect(
-      getFutureReminderTimes(startedAt, new Date('2026-01-15T16:45:00.000Z'), 1),
-    ).toEqual([
-      '2026-01-15T17:00:00.000Z',
-      '2026-01-15T17:30:00.000Z',
-    ]);
   });
 });

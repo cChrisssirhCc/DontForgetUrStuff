@@ -1,24 +1,62 @@
 import * as Location from 'expo-location';
-import { Platform } from 'react-native';
+import { PermissionsAndroid, Platform } from 'react-native';
 
-import {
-  getNotificationPermissionGranted,
-  initializeNotifications,
-  requestNotificationPermission,
-} from './notifications';
+import { getAlarmPermissionStatus } from './alarm';
+
+export {
+  openAlarmSettings,
+  openFullScreenIntentSettings,
+  requestAlarmPermission,
+} from './alarm';
 
 export interface MonitoringPermissions {
   notifications: boolean;
   foregroundLocation: boolean;
   backgroundLocation: boolean;
   backgroundRequired: boolean;
+  exactAlarm: boolean;
+  fullScreenIntent: boolean;
+}
+
+async function getNotificationPermissionGranted(): Promise<boolean> {
+  if (Platform.OS !== 'android' || Number(Platform.Version) < 33) {
+    return true;
+  }
+  return PermissionsAndroid.check(
+    PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
+  );
+}
+
+export async function requestNotificationPermission(): Promise<boolean> {
+  if (Platform.OS !== 'android' || Number(Platform.Version) < 33) {
+    return true;
+  }
+  const result = await PermissionsAndroid.request(
+    PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
+  );
+  return result === PermissionsAndroid.RESULTS.GRANTED;
+}
+
+export async function requestLocationPermission(): Promise<void> {
+  let foreground = await Location.getForegroundPermissionsAsync();
+  if (!foreground.granted) {
+    foreground = await Location.requestForegroundPermissionsAsync();
+  }
+
+  if (Platform.OS !== 'android' && foreground.granted) {
+    const background = await Location.getBackgroundPermissionsAsync();
+    if (!background.granted) {
+      await Location.requestBackgroundPermissionsAsync();
+    }
+  }
 }
 
 async function readPermissions(): Promise<MonitoringPermissions> {
-  const [notifications, foreground, background] = await Promise.all([
+  const [notifications, foreground, background, alarm] = await Promise.all([
     getNotificationPermissionGranted(),
     Location.getForegroundPermissionsAsync(),
     Location.getBackgroundPermissionsAsync(),
+    getAlarmPermissionStatus(),
   ]);
 
   return {
@@ -26,36 +64,13 @@ async function readPermissions(): Promise<MonitoringPermissions> {
     foregroundLocation: foreground.granted,
     backgroundLocation: background.granted,
     backgroundRequired: Platform.OS !== 'android',
+    exactAlarm: alarm.canScheduleExactAlarms,
+    fullScreenIntent: alarm.canUseFullScreenIntent ?? true,
   };
 }
 
 export async function getMonitoringPermissions(): Promise<MonitoringPermissions> {
   return readPermissions();
-}
-
-export async function requestMonitoringPermissions(): Promise<MonitoringPermissions> {
-  await initializeNotifications();
-
-  const notifications = await requestNotificationPermission();
-
-  let foreground = await Location.getForegroundPermissionsAsync();
-  if (!foreground.granted) {
-    foreground = await Location.requestForegroundPermissionsAsync();
-  }
-
-  if (Platform.OS !== 'android' && foreground.granted) {
-    const currentBackground = await Location.getBackgroundPermissionsAsync();
-    if (!currentBackground.granted) {
-      await Location.requestBackgroundPermissionsAsync();
-    }
-  }
-
-  return {
-    notifications,
-    foregroundLocation: foreground.granted,
-    backgroundLocation: (await Location.getBackgroundPermissionsAsync()).granted,
-    backgroundRequired: Platform.OS !== 'android',
-  };
 }
 
 export function hasRequiredMonitoringPermissions(
@@ -64,8 +79,15 @@ export function hasRequiredMonitoringPermissions(
   return (
     permissions.notifications &&
     permissions.foregroundLocation &&
+    permissions.exactAlarm &&
     (!permissions.backgroundRequired || permissions.backgroundLocation)
   );
+}
+
+export function hasFullScreenAlarmPermission(
+  permissions: MonitoringPermissions,
+): boolean {
+  return permissions.fullScreenIntent;
 }
 
 export function getMissingPermissionsMessage(
@@ -81,9 +103,12 @@ export function getMissingPermissionsMessage(
   if (permissions.backgroundRequired && !permissions.backgroundLocation) {
     missing.push('background location');
   }
+  if (!permissions.exactAlarm) {
+    missing.push('Alarms & reminders');
+  }
 
   if (missing.length === 0) {
     return null;
   }
-  return `Permission is required for ${missing.join(', ')} to keep the reminder running.`;
+  return `Permission is required for ${missing.join(', ')} to run the alarm.`;
 }

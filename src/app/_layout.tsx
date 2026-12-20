@@ -8,8 +8,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { StartupWakeLock } from '@/components/StartupWakeLock';
 import { colors } from '@/constants/theme';
-import { useNotificationNavigation } from '@/hooks/useNotificationNavigation';
-import { initializeNotifications } from '@/services/notifications';
+import { useAlarmActions } from '@/hooks/useAlarmActions';
 import { useReminderStore } from '@/store/useReminderStore';
 
 export default function RootLayout() {
@@ -18,27 +17,9 @@ export default function RootLayout() {
   const onAppForeground = useReminderStore((state) => state.onAppForeground);
 
   useEffect(() => {
-    let cancelled = false;
-
-    const bootstrap = async () => {
-      try {
-        await initializeNotifications();
-      } catch (error) {
-        console.warn('[notifications] Initialization failed', error);
-      }
-      if (!cancelled) {
-        try {
-          await hydrate();
-        } catch (error) {
-          console.warn('[tasks] Hydration failed', error);
-        }
-      }
-    };
-
-    void bootstrap();
-    return () => {
-      cancelled = true;
-    };
+    void hydrate().catch((error) => {
+      console.warn('[tasks] Hydration failed', error);
+    });
   }, [hydrate]);
 
   useEffect(() => {
@@ -63,7 +44,7 @@ export default function RootLayout() {
     return () => subscription.remove();
   }, [onAppForeground]);
 
-  useNotificationNavigation();
+  useAlarmActions();
 
   return (
     <SafeAreaProvider>
@@ -78,8 +59,8 @@ export default function RootLayout() {
           contentStyle: { backgroundColor: colors.background },
         }}>
         <Stack.Screen name="index" options={{ title: 'DontForgetUrStuff' }} />
-        <Stack.Screen name="flight/create" options={{ title: 'New reminder' }} />
-        <Stack.Screen name="task/[id]" options={{ title: 'Reminder' }} />
+        <Stack.Screen name="flight/create" options={{ title: 'New task' }} />
+        <Stack.Screen name="task/[id]" options={{ title: 'Task' }} />
         <Stack.Screen name="history" options={{ title: 'History' }} />
       </Stack>
     </SafeAreaProvider>

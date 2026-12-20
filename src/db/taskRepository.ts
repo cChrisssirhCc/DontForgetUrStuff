@@ -50,9 +50,7 @@ interface ReminderTaskRow {
   last_accuracy_meters: number | null;
   last_location_at: string | null;
   movement_confirmation_count: number;
-  next_reminder_at: string | null;
-  notification_ids: string;
-  last_scheduled_reminder_at: string | null;
+  alarm_mode: string;
   created_at: string;
   updated_at: string;
   completed_at: string | null;
@@ -95,18 +93,6 @@ function mapRouteSnapshot(row: RouteSnapshotRow): RouteSnapshot {
   };
 }
 
-function parseNotificationIds(value: string): string[] {
-  try {
-    const parsed: unknown = JSON.parse(value);
-    if (Array.isArray(parsed) && parsed.every((item) => typeof item === 'string')) {
-      return parsed;
-    }
-  } catch {
-    // Fall through to an empty list for malformed rows.
-  }
-  return [];
-}
-
 function mapTask(row: ReminderTaskRow): ReminderTask {
   return {
     id: row.id,
@@ -126,9 +112,7 @@ function mapTask(row: ReminderTaskRow): ReminderTask {
     lastAccuracyMeters: optionalNumber(row.last_accuracy_meters),
     lastLocationAt: optionalString(row.last_location_at),
     movementConfirmationCount: row.movement_confirmation_count,
-    nextReminderAt: optionalString(row.next_reminder_at),
-    notificationIds: parseNotificationIds(row.notification_ids),
-    lastScheduledReminderAt: optionalString(row.last_scheduled_reminder_at),
+    alarmMode: row.alarm_mode === 'vibration_only' ? 'vibration_only' : 'audible',
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     completedAt: optionalString(row.completed_at),
@@ -186,9 +170,8 @@ export async function insertReminderTask(task: ReminderTask): Promise<void> {
       estimated_travel_seconds, scheduled_start_time_utc, baseline_latitude,
       baseline_longitude, baseline_accuracy_meters, baseline_captured_at,
       last_latitude, last_longitude, last_accuracy_meters, last_location_at,
-      movement_confirmation_count, next_reminder_at, notification_ids,
-      last_scheduled_reminder_at, created_at, updated_at, completed_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      movement_confirmation_count, alarm_mode, created_at, updated_at, completed_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       task.id,
       task.flightId,
@@ -207,9 +190,7 @@ export async function insertReminderTask(task: ReminderTask): Promise<void> {
       task.lastAccuracyMeters ?? null,
       task.lastLocationAt ?? null,
       task.movementConfirmationCount,
-      task.nextReminderAt ?? null,
-      JSON.stringify(task.notificationIds),
-      task.lastScheduledReminderAt ?? null,
+      task.alarmMode,
       task.createdAt,
       task.updatedAt,
       task.completedAt ?? null,
@@ -226,7 +207,7 @@ export async function updateReminderTask(task: ReminderTask): Promise<void> {
       baseline_latitude = ?, baseline_longitude = ?, baseline_accuracy_meters = ?,
       baseline_captured_at = ?, last_latitude = ?, last_longitude = ?,
       last_accuracy_meters = ?, last_location_at = ?, movement_confirmation_count = ?,
-      next_reminder_at = ?, notification_ids = ?, last_scheduled_reminder_at = ?,
+      alarm_mode = ?,
       created_at = ?, updated_at = ?, completed_at = ?
     WHERE id = ?`,
     [
@@ -246,9 +227,7 @@ export async function updateReminderTask(task: ReminderTask): Promise<void> {
       task.lastAccuracyMeters ?? null,
       task.lastLocationAt ?? null,
       task.movementConfirmationCount,
-      task.nextReminderAt ?? null,
-      JSON.stringify(task.notificationIds),
-      task.lastScheduledReminderAt ?? null,
+      task.alarmMode,
       task.createdAt,
       task.updatedAt,
       task.completedAt ?? null,

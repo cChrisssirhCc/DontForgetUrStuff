@@ -34,7 +34,7 @@ export default function HistoryScreen() {
         ListHeaderComponent={
           <View style={styles.header}>
             <AppText variant="label">Saved locally</AppText>
-            <AppText variant="title">All reminders</AppText>
+            <AppText variant="title">All tasks</AppText>
             <AppText variant="caption">
               Every task, including ended and missed reminders, stays on this device.
             </AppText>
@@ -47,7 +47,7 @@ export default function HistoryScreen() {
               Create a flight reminder to start building your history.
             </AppText>
             <Button
-              title="Create reminder"
+              title="Create task"
               onPress={() => router.push('/flight/create')}
             />
           </Card>
@@ -73,8 +73,12 @@ export default function HistoryScreen() {
 
                 <View style={styles.rows}>
                   <InfoRow
-                    label="Reminder start (your time)"
+                    label="Alarm start (your time)"
                     value={formatDeviceDateTime(task.scheduledStartTimeUtc)}
+                  />
+                  <InfoRow
+                    label="Alarm"
+                    value={task.alarmMode === 'vibration_only' ? 'Vibration only' : 'Audible'}
                   />
                   <InfoRow
                     label="Outcome"

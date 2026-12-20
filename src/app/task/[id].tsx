@@ -14,7 +14,7 @@ import {
   MAX_VALID_ACCURACY_METERS,
   MOVEMENT_CONFIRMATIONS_REQUIRED,
 } from '@/domain/location';
-import { getNextReminderAt, isDue } from '@/domain/time';
+import { isDue } from '@/domain/time';
 import { useNow } from '@/hooks/useNow';
 import { useReminderStore } from '@/store/useReminderStore';
 import {
@@ -54,7 +54,7 @@ export default function TaskScreen() {
   if (!hydrated) {
     return (
       <Screen style={styles.centered}>
-        <Stack.Screen options={{ title: 'Reminder' }} />
+        <Stack.Screen options={{ title: 'Task' }} />
         <ActivityIndicator color={colors.primary} size="large" />
       </Screen>
     );
@@ -63,10 +63,10 @@ export default function TaskScreen() {
   if (!details) {
     return (
       <Screen style={styles.centered}>
-        <Stack.Screen options={{ title: 'Reminder not found' }} />
-        <AppText variant="heading">Reminder not found</AppText>
+        <Stack.Screen options={{ title: 'Task not found' }} />
+        <AppText variant="heading">Task not found</AppText>
         <AppText variant="caption">
-          This reminder may have been removed or the link is out of date.
+          This task may have been removed or the link is out of date.
         </AppText>
         <Button title="Done" onPress={() => leaveScreen()} />
       </Screen>
@@ -92,15 +92,15 @@ export default function TaskScreen() {
 
   const confirmCancel = () => {
     Alert.alert(
-      'Cancel this reminder?',
-      'It will not start and no reminders will be sent.',
+      'Cancel this task?',
+      'It will not start and no alarm will sound.',
       [
-        { text: 'Keep reminder', style: 'cancel' },
+        { text: 'Keep task', style: 'cancel' },
         {
-          text: 'Cancel reminder',
+          text: 'Cancel task',
           style: 'destructive',
           onPress: () => {
-            void runAction(() => cancelTask(task.id), 'Could not cancel reminder');
+            void runAction(() => cancelTask(task.id), 'Could not cancel task');
           },
         },
       ],
@@ -109,15 +109,15 @@ export default function TaskScreen() {
 
   const confirmDismiss = () => {
     Alert.alert(
-      'Dismiss this reminder?',
-      'This ends the task, cancels future reminders, and stops location monitoring.',
+      'Stop the alarm?',
+      'This stops the alarm, ends the task, and stops location monitoring.',
       [
-        { text: 'Keep monitoring', style: 'cancel' },
+        { text: 'Keep alarm running', style: 'cancel' },
         {
-          text: 'Dismiss',
+          text: 'Stop alarm & end',
           style: 'destructive',
           onPress: () => {
-            void runAction(() => dismissTask(task.id), 'Could not dismiss reminder');
+            void runAction(() => dismissTask(task.id), 'Could not stop the alarm');
           },
         },
       ],
@@ -140,11 +140,6 @@ export default function TaskScreen() {
           },
         )
       : undefined;
-
-  const nextReminderAt =
-    task.baselineCapturedAt !== undefined
-      ? getNextReminderAt(task.baselineCapturedAt, now)
-      : task.nextReminderAt;
 
   return (
     <Screen>
@@ -174,12 +169,12 @@ export default function TaskScreen() {
               )} ${flight.departureTimeZone}`}
             />
             <InfoRow
-              label="Reminder start (your time)"
+              label="Alarm start (your time)"
               value={formatDeviceDateTime(task.scheduledStartTimeUtc)}
             />
             {deviceTimeZone !== flight.departureTimeZone ? (
               <InfoRow
-                label="Reminder start (airport time)"
+                label="Alarm start (airport time)"
                 value={formatDateTimeInZone(
                   task.scheduledStartTimeUtc,
                   flight.departureTimeZone,
@@ -208,6 +203,7 @@ export default function TaskScreen() {
               </>
             ) : (
               <>
+                <AppText variant="label">Alarm starts in</AppText>
                 <AppText variant="title">
                   {formatCountdown(task.scheduledStartTimeUtc, now)}
                 </AppText>
@@ -224,6 +220,10 @@ export default function TaskScreen() {
         {task.state === 'monitoring' ? (
           <Card style={styles.monitoringCard}>
             <AppText variant="label">Monitoring</AppText>
+            <InfoRow
+              label="Alarm"
+              value={task.alarmMode === 'vibration_only' ? 'Vibration only' : 'Audible'}
+            />
             <InfoRow
               label="Monitoring since"
               value={
@@ -255,18 +255,10 @@ export default function TaskScreen() {
                 fix.
               </AppText>
             ) : null}
-            {nextReminderAt ? (
-              <InfoRow
-                label="Next reminder"
-                value={`${formatDeviceDateTime(nextReminderAt)} · in ${formatCountdown(
-                  nextReminderAt,
-                  now,
-                )}`}
-              />
-            ) : null}
             <AppText variant="caption">
               Measuring distance from the starting point. Three consecutive accurate fixes
-              beyond 100 m end the task with one silent vibration.
+              beyond 100 m switch the alarm to vibration-only. The task ends only when you
+              stop the alarm.
             </AppText>
           </Card>
         ) : null}
@@ -275,7 +267,7 @@ export default function TaskScreen() {
           <View style={styles.actions}>
             {task.state === 'scheduled' ? (
               <Button
-                title="Cancel reminder"
+                title="Cancel task"
                 variant="secondary"
                 disabled={busy}
                 onPress={confirmCancel}
@@ -285,7 +277,7 @@ export default function TaskScreen() {
             {task.state === 'monitoring' ? (
               <>
                 <Button
-                  title="Dismiss reminder"
+                  title="Stop alarm & end task"
                   variant="danger"
                   disabled={busy}
                   onPress={confirmDismiss}
@@ -303,7 +295,8 @@ export default function TaskScreen() {
                 />
                 <AppText variant="caption">
                   The demo button sends three synthetic accurate locations about 111 m from
-                  the starting point. It uses the same movement rule as real GPS updates.
+                  the starting point. It switches the running alarm to vibration-only using
+                  the same movement rule as real GPS updates.
                 </AppText>
               </>
             ) : null}
@@ -314,7 +307,7 @@ export default function TaskScreen() {
           <Card style={styles.terminalCard}>
             <AppText variant="label">Finishing</AppText>
             <AppText variant="caption">
-              Cleaning up notifications and location monitoring…
+              Cleaning up the alarm and location monitoring…
             </AppText>
           </Card>
         ) : null}
@@ -329,7 +322,7 @@ export default function TaskScreen() {
             />
             {task.state === 'failed' ? (
               <AppText variant="caption">
-                Check notification and location permissions, then create a new reminder.
+                Check alarm, notification, and location permissions, then create a new task.
               </AppText>
             ) : null}
           </Card>
