@@ -58,7 +58,8 @@
         {
           "alarmKitUsageDescription": "Allow DontForgetUrStuff to schedule an alarm that reminds you to check your items before heading to the airport."
         }
-      ]
+      ],
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true,

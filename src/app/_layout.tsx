@@ -62,6 +62,7 @@ export default function RootLayout() {
         <Stack.Screen name="flight/create" options={{ title: 'New task' }} />
         <Stack.Screen name="task/[id]" options={{ title: 'Task' }} />
         <Stack.Screen name="history" options={{ title: 'History' }} />
+        <Stack.Screen name="settings/api" options={{ title: 'API settings' }} />
       </Stack>
     </SafeAreaProvider>
   );

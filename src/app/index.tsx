@@ -193,11 +193,17 @@ export default function HomeScreen() {
           variant="secondary"
           onPress={() => router.push('/history')}
         />
+        <Button
+          title="API settings"
+          variant="secondary"
+          onPress={() => router.push('/settings/api')}
+        />
 
         <Card style={styles.demoCard}>
           <AppText variant="label">Demo limits</AppText>
           <AppText variant="caption">
-            • Flight lookup and route ETA are manual; no API keys are needed.{'\n'}
+            • Flight lookup and route ETA are optional. Add your own AeroDataBox and Mapbox
+            keys in API settings; manual entry still works.{'\n'}
             • The app must be open when a task starts. Background start while the app is closed
             is not implemented yet.{'\n'}
             • Stopping the initial alarm keeps the task monitoring. Moving more than 100 m
